@@ -2,13 +2,12 @@ import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
+  AI_BLOG_URL,
   buildArchiveUrl,
-  buildAiBlogApiUrl,
   canonicalArticleUrl,
   collectChangelog,
   discoverChangelog,
   monthSlugsForRange,
-  parseAiBlogApiPage,
   parseArchivePage,
   parseChangelogFeed,
   prepareChangelog,
@@ -20,6 +19,10 @@ const rssItem = (title: string, url: string, day: number, body = "Readable feed 
   `<item><title>${title}</title><link>${url.replace(/&/g, "&amp;")}</link>
   <pubDate>2026-08-${String(day).padStart(2, "0")}</pubDate><description>${body}</description></item>`;
 const rssFeed = (...items: string[]) => `<rss><channel>${items.join("")}</channel></rss>`;
+const aiBlogCard = (title: string, url: string, date: string) =>
+  `<article><h3><a href="${url}">${title}</a></h3><time datetime="${date}"></time></article>`;
+const aiBlogIndex = (cards: string[], next?: string) =>
+  `<main>${cards.join("")}${next ? `<nav><a rel="next" href="${next}">Next</a></nav>` : ""}</main>`;
 
 const fixture = `<?xml version="1.0"?><rss><channel>
   <item>
@@ -199,6 +202,8 @@ describe("parseChangelogFeed", () => {
         expect(canonicalArticleUrl("https://example.com/article///?z=2&utm_source=rss&FBCLID=abc&a=1&gclid=x#intro"))
           .toBe("https://example.com/article?a=1&z=2");
         expect(canonicalArticleUrl("https://example.com/?p=1")).not.toBe(canonicalArticleUrl("https://example.com/?p=2"));
+        expect(canonicalArticleUrl("https://github.blog/ai-and-ml/post/?utm_source=rss"))
+          .toBe(canonicalArticleUrl("https://blog.github.com/ai-and-ml/post"));
       });
 
       it("previews local feeds without validating bodies, downloading articles or writing files", async () => {
@@ -243,9 +248,9 @@ describe("parseChangelogFeed", () => {
           if (url.includes("opened-months")) return new Response(`<changelog-month data-loaded="true"><article>
             <time datetime="2026-08-15"></time><a class="ChangelogItem-title" href="/changelog/archive">Archive</a>
             </article></changelog-month>`);
-          if (url.includes("wp-json")) return new Response(JSON.stringify([{
-            title: { rendered: "Blog" }, link: "https://example.com/blog", date_gmt: "2026-08-16T00:00:00",
-          }]));
+          if (url === AI_BLOG_URL) return new Response(aiBlogIndex([
+            aiBlogCard("Blog", "https://example.com/blog", "2026-08-16T00:00:00Z"),
+          ]));
           if (url === source) return new Response(`<feed xmlns="http://www.w3.org/2005/Atom"><entry>
             <title>Atom</title><updated>2026-08-17</updated><link href="/article"/></entry></feed>`);
           throw new Error(`Unexpected article download: ${url}`);
@@ -373,9 +378,8 @@ describe("parseChangelogFeed", () => {
               ? `<changelog-month data-loaded="true">${["Archive", "Repeated archive"].map((title) => `<article>
                   <time datetime="2026-08-15"></time><a class="ChangelogItem-title" href="/changelog/same">${title}</a>
                   </article>`).join("")}</changelog-month>`
-              : JSON.stringify(["Blog", "Repeated blog"].map((title) => ({
-                title: { rendered: title }, link: "https://example.com/blog", date_gmt: "2026-08-16T00:00:00",
-              })))),
+              : aiBlogIndex(["Blog", "Repeated blog"].map((title) =>
+                aiBlogCard(title, "https://example.com/blog", "2026-08-16T00:00:00Z")))),
           });
           expect(selection.selected.map((post) => post.title)).toEqual(["Blog", "Archive"]);
           expect(selection.entries.map((entry) => entry.status)).toEqual(["selected", "duplicate", "selected", "duplicate"]);
@@ -628,32 +632,32 @@ describe("parseChangelogFeed", () => {
     }
   });
 
-  it("builds and parses paginated AI & ML blog queries for the selected period", () => {
-    const range = {
-      from: new Date("2026-08-01T00:00:00Z"),
-      to: new Date("2026-08-31T23:59:59Z"),
-    };
-    const url = new URL(buildAiBlogApiUrl(range, 2));
-    expect(url.searchParams.get("categories")).toBe("3293");
-    expect(url.searchParams.get("page")).toBe("2");
-    expect(url.searchParams.get("per_page")).toBe("100");
-    const posts = parseAiBlogApiPage(JSON.stringify([
-      {
-        link: "https://github.blog/ai-and-ml/github-copilot/new-agent/",
-        date_gmt: "2026-08-20T10:30:00",
-        title: { rendered: "Copilot &amp; agents" },
-      },
-      {
-        link: "https://github.blog/ai-and-ml/llms/old/",
-        date_gmt: "2026-07-31T23:59:59",
-        title: { rendered: "Outside range" },
-      },
-    ]), range);
-    expect(posts).toEqual([{
-      title: "Copilot & agents",
-      url: "https://github.blog/ai-and-ml/github-copilot/new-agent/",
-      publishedAt: "2026-08-20T10:30:00.000Z",
-    }]);
+  it("discovers AI & ML cards within inclusive date boundaries, including other categories", async () => {
+    const cacheDirectory = await fixtureDirectory();
+    const blog = aiBlogIndex([
+      aiBlogCard("Too new", "/ai-and-ml/new", "2026-09-01T00:00:00Z"),
+      aiBlogCard("Upper boundary", "/engineering/upper", "2026-08-31T23:59:59Z"),
+      aiBlogCard("Copilot &amp; agents", "/ai-and-ml/github-copilot/new-agent/", "2026-08-20T10:30:00Z"),
+      aiBlogCard("Lower boundary", "/ai-and-ml/lower", "2026-08-01T00:00:00Z"),
+      aiBlogCard("Too old", "/ai-and-ml/old", "2026-07-31T23:59:59Z"),
+    ]);
+    try {
+      const selection = await discoverChangelog(august, undefined, {
+        cacheDirectory, includeAiMl: true,
+        fetchImpl: async (input) => new Response(String(input) === AI_BLOG_URL
+          ? blog : '<changelog-month data-loaded="true"></changelog-month>'),
+      });
+      expect(selection.selected).toEqual([
+        { title: "Upper boundary", url: "https://blog.github.com/engineering/upper",
+          publishedAt: "2026-08-31T23:59:59.000Z", source: "GitHub AI & ML blog" },
+        { title: "Copilot & agents", url: "https://blog.github.com/ai-and-ml/github-copilot/new-agent/",
+          publishedAt: "2026-08-20T10:30:00.000Z", source: "GitHub AI & ML blog" },
+        { title: "Lower boundary", url: "https://blog.github.com/ai-and-ml/lower",
+          publishedAt: "2026-08-01T00:00:00.000Z", source: "GitHub AI & ML blog" },
+      ]);
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
   });
 
   it("reuses cached archive and article copies across collections", async () => {
@@ -666,7 +670,8 @@ describe("parseChangelogFeed", () => {
     const articleHtml = `<main><article><p>Cached article content.</p></article></main>`;
     const fetchImpl = async (input: string | URL | Request) => {
       const url = String(input);
-      return new Response(url.includes("opened-months") ? archiveHtml : url.includes("/wp-json/") ? "[]" : articleHtml);
+      if (url === AI_BLOG_URL) throw new Error("AI & ML must be opt-in");
+      return new Response(url.includes("opened-months") ? archiveHtml : articleHtml);
     };
     const trackedFetch = vi.fn(fetchImpl);
     const range = {
@@ -681,61 +686,167 @@ describe("parseChangelogFeed", () => {
       expect(first[0]?.plainText).toBe("Cached article content.");
       expect(second).toEqual(first);
       expect(trackedFetch).toHaveBeenCalledTimes(2);
-      expect(trackedFetch.mock.calls.some(([url]) => String(url).includes("/wp-json/"))).toBe(false);
+      expect(trackedFetch.mock.calls.some(([url]) => String(url) === AI_BLOG_URL)).toBe(false);
     } finally {
       await rm(cacheDirectory, { recursive: true, force: true });
     }
   });
 
-  it.each([100, 200])("collects exactly %i blog posts without failing on the final page", async (count) => {
+  it("follows and caches blog pages, deduplicates entries and stops after older pages", async () => {
     const cacheDirectory = await fixtureDirectory();
+    const page2 = "https://blog.github.com/ai-and-ml/page/2/";
+    const page3 = "https://blog.github.com/ai-and-ml/page/3/";
+    const page4 = "https://blog.github.com/ai-and-ml/page/4/";
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
-      const url = new URL(String(input));
-      if (url.searchParams.has("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
-      if (!url.pathname.includes("wp-json")) return new Response("<article>Readable source.</article>");
-      const page = Number(url.searchParams.get("page"));
-      if (page > count / 100) {
-        return new Response(JSON.stringify({ code: "rest_post_invalid_page_number" }), { status: 400 });
+      const url = String(input);
+      if (url.includes("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
+      if (url === AI_BLOG_URL) return new Response(aiBlogIndex([
+        aiBlogCard("Too new", "/ai-and-ml/new", "2026-09-01T00:00:00Z"),
+        aiBlogCard("First", "/engineering/first", "2026-08-25T00:00:00Z"),
+        aiBlogCard("Shared", "/ai-and-ml/shared", "2026-08-20T00:00:00Z"),
+      ], "/ai-and-ml/page/2/"));
+      if (url === page2) return new Response(aiBlogIndex([
+        aiBlogCard("Shared again", "/ai-and-ml/shared", "2026-08-20T00:00:00Z"),
+        aiBlogCard("Last", "/ai-and-ml/last", "2026-08-02T00:00:00Z"),
+        aiBlogCard("Older", "/ai-and-ml/older", "2026-07-31T00:00:00Z"),
+      ], "/ai-and-ml/page/3/"));
+      if (url === page3) return new Response(aiBlogIndex([
+        aiBlogCard("Oldest", "/ai-and-ml/oldest", "2026-07-30T00:00:00Z"),
+      ], "/ai-and-ml/page/4/"));
+      if (["https://blog.github.com/engineering/first", "https://blog.github.com/ai-and-ml/shared",
+        "https://blog.github.com/ai-and-ml/last"].includes(url)) {
+        return new Response("<article>Readable source.</article>");
       }
-      return new Response(JSON.stringify(Array.from({ length: 100 }, (_, index) => ({
-        title: { rendered: `Article ${(page - 1) * 100 + index}` },
-        link: `https://example.com/article-${(page - 1) * 100 + index}`,
-        date_gmt: "2026-08-15T12:00:00",
-      }))));
+      throw new Error(`Unexpected download: ${url}`);
     });
     try {
-      const posts = await collectChangelog({
-        from: new Date("2026-08-01"), to: new Date("2026-08-31"),
-      }, undefined, { cacheDirectory, fetchImpl, includeAiMl: true });
-      expect(posts).toHaveLength(count);
-      const cached = await collectChangelog({
-        from: new Date("2026-08-01"), to: new Date("2026-08-31"),
-      }, undefined, { cacheDirectory, fetchImpl, includeAiMl: true });
+      const options = { cacheDirectory, fetchImpl, includeAiMl: true };
+      const posts = await collectChangelog(august, undefined, options);
+      expect(posts.map((post) => post.title)).toEqual(["First", "Shared", "Last"]);
+      const cached = await collectChangelog(august, undefined, options);
       expect(cached).toEqual(posts);
-      expect(fetchImpl).toHaveBeenCalledTimes(count + count / 100 + 2);
+      expect(fetchImpl).toHaveBeenCalledTimes(7);
+      expect(fetchImpl.mock.calls.map(([url]) => String(url))).not.toContain(page4);
     } finally {
       await rm(cacheDirectory, { recursive: true, force: true });
     }
   });
 
-  it.each(["rest_invalid_param", "rest_post_invalid_page_number"])(
-    "does not suppress HTTP 400 errors on the first blog page: %s", async (code) => {
-      const cacheDirectory = await fixtureDirectory();
-      try {
-        await expect(collectChangelog({
-          from: new Date("2026-08-01"), to: new Date("2026-08-31"),
-        }, undefined, {
-          cacheDirectory,
-          includeAiMl: true,
-          fetchImpl: async (input) => String(input).includes("wp-json")
-            ? new Response(JSON.stringify({ code }), { status: 400 })
-            : new Response('<changelog-month data-loaded="true"></changelog-month>'),
-        })).rejects.toThrow("HTTP 400");
-      } finally {
-        await rm(cacheDirectory, { recursive: true, force: true });
-      }
-    },
-  );
+  it.each([1, 2])("reports HTTP errors on blog page %i", async (failedPage) => {
+    const cacheDirectory = await fixtureDirectory();
+    try {
+      await expect(discoverChangelog(august, undefined, {
+        cacheDirectory, includeAiMl: true,
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
+          if (url === AI_BLOG_URL && failedPage === 2) return new Response(aiBlogIndex([
+            aiBlogCard("Current", "/ai-and-ml/current", "2026-08-15T00:00:00Z"),
+          ], "/ai-and-ml/page/2/"));
+          return new Response("Bad request", { status: 400 });
+        },
+      })).rejects.toThrow("HTTP 400");
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ["unrecognized markup", "<main>Unexpected page</main>"],
+    ["invalid date", aiBlogIndex([aiBlogCard("Broken", "/ai-and-ml/broken", "not-a-date")])],
+    ["missing link", '<main><article><h3>Broken</h3><time datetime="2026-08-15"></time></article></main>'],
+  ])("reports %s in the blog index", async (_description, blog) => {
+    const cacheDirectory = await fixtureDirectory();
+    try {
+      await expect(discoverChangelog(august, undefined, {
+        cacheDirectory, includeAiMl: true,
+        fetchImpl: async (input) => new Response(String(input) === AI_BLOG_URL
+          ? blog : '<changelog-month data-loaded="true"></changelog-month>'),
+      })).rejects.toThrow(/Could not (recognize|parse).*GitHub AI & ML blog index/);
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects pagination links outside the AI & ML index", async () => {
+    const cacheDirectory = await fixtureDirectory();
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => new Response(String(input) === AI_BLOG_URL
+      ? aiBlogIndex([aiBlogCard("Current", "/ai-and-ml/current", "2026-08-15T00:00:00Z")],
+        "https://example.com/ai-and-ml/page/2/")
+      : '<changelog-month data-loaded="true"></changelog-month>'));
+    try {
+      await expect(discoverChangelog(august, undefined, {
+        cacheDirectory, fetchImpl, includeAiMl: true,
+      })).rejects.toThrow("Invalid pagination link");
+      expect(fetchImpl.mock.calls.map(([url]) => String(url))).not.toContain("https://example.com/ai-and-ml/page/2/");
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports pagination loops instead of repeatedly fetching the same page", async () => {
+    const cacheDirectory = await fixtureDirectory();
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.includes("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
+      return new Response(aiBlogIndex([
+        aiBlogCard("Current", "/ai-and-ml/current", "2026-08-15T00:00:00Z"),
+      ], "/ai-and-ml/page/2/"));
+    });
+    try {
+      await expect(discoverChangelog(august, undefined, {
+        cacheDirectory, fetchImpl, includeAiMl: true,
+      })).rejects.toThrow("pagination loop");
+      expect(fetchImpl).toHaveBeenCalledTimes(3);
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("extracts the redesigned blog's article body instead of a related-story card", async () => {
+    const cacheDirectory = await fixtureDirectory();
+    const articleUrl = "https://blog.github.com/ai-and-ml/post/";
+    try {
+      const [post] = await collectChangelog(august, undefined, {
+        cacheDirectory, includeAiMl: true,
+        fetchImpl: async (input) => {
+          const url = String(input);
+          if (url.includes("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
+          if (url === AI_BLOG_URL) return new Response(aiBlogIndex([
+            aiBlogCard("New article", "/ai-and-ml/post/", "2026-08-15T00:00:00Z"),
+          ]));
+          if (url === articleUrl) return new Response(`<html><head><meta name="author" content="Article author"></head>
+            <body><main><article>Related story, not the article.</article>
+            <div class="markdown-body"><p>Actual article content.</p>
+            <a href="/reference">Reference</a><img src="/image.png"></div></main></body></html>`);
+          throw new Error(`Unexpected download: ${url}`);
+        },
+      });
+      expect(post).toMatchObject({
+        title: "New article", author: "Article author", plainText: "Actual article content. Reference",
+        links: [{ label: "Reference", url: "https://blog.github.com/reference" }],
+        imageUrls: ["https://blog.github.com/image.png"],
+      });
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it("recognizes previously delivered GitHub Blog URLs on the old host", async () => {
+    const cacheDirectory = await fixtureDirectory();
+    try {
+      const selection = await discoverChangelog(august, undefined, {
+        cacheDirectory, includeAiMl: true, skipUrls: new Set(["https://github.blog/ai-and-ml/post/"]),
+        fetchImpl: async (input) => new Response(String(input) === AI_BLOG_URL
+          ? aiBlogIndex([aiBlogCard("Delivered", "/ai-and-ml/post/", "2026-08-15T00:00:00Z")])
+          : '<changelog-month data-loaded="true"></changelog-month>'),
+      });
+      expect(selection.selected).toEqual([]);
+      expect(selection.entries[0].status).toBe("already-delivered");
+    } finally {
+      await rm(cacheDirectory, { recursive: true, force: true });
+    }
+  });
 
   it.each([false, true])("refills download slots without waiting for a slow source (failure: %s)", async (failSlowSource) => {
     const cacheDirectory = await fixtureDirectory();
@@ -757,7 +868,6 @@ describe("parseChangelogFeed", () => {
       fetchImpl: async (input) => {
         const url = String(input);
         if (url.includes("opened-months")) return new Response(archiveHtml);
-        if (url.includes("/wp-json/")) return new Response("[]");
         const id = url.slice(url.lastIndexOf("-") + 1);
         started.push(id);
         maximumActive = Math.max(maximumActive, ++active);
@@ -813,7 +923,7 @@ describe("parseChangelogFeed", () => {
           const url = String(input);
           return new Response(url.includes("opened-months")
             ? `<changelog-month data-loaded="true"><article><time datetime="2026-08-15"></time><a class="ChangelogItem-title" href="/changelog/progress">Update</a></article></changelog-month>`
-            : url.includes("/wp-json/") ? "[]" : "<main><article><p>Readable source.</p></article></main>");
+            : "<main><article><p>Readable source.</p></article></main>");
         },
       })).rejects.toThrow(/progress reporting failed: Trace disk full/);
       expect(progress).toHaveBeenCalledTimes(1);
@@ -840,8 +950,6 @@ describe("parseChangelogFeed", () => {
       return new Response(
         url.includes("opened-months")
           ? archiveHtml
-          : url.includes("/wp-json/")
-            ? "[]"
           : `<main><article><p>First article.</p></article></main>`,
       );
     });
@@ -879,17 +987,9 @@ describe("parseChangelogFeed", () => {
         <a class="ChangelogItem-title" href="/changelog/older">Older changelog</a>
       </article>
     </changelog-month>`;
-    const blogJson = JSON.stringify([
-      {
-        link: "https://github.blog/ai-and-ml/llms/newest/",
-        date_gmt: "2026-08-21T08:00:00",
-        title: { rendered: "Newest AI article" },
-      },
-      {
-        link: "https://github.blog/ai-and-ml/github-copilot/shared/",
-        date_gmt: "2026-08-20T12:00:00",
-        title: { rendered: "Duplicate shared update" },
-      },
+    const blogHtml = aiBlogIndex([
+      aiBlogCard("Newest AI article", "/ai-and-ml/llms/newest/", "2026-08-21T08:00:00Z"),
+      aiBlogCard("Duplicate shared update", "/ai-and-ml/github-copilot/shared/", "2026-08-20T12:00:00Z"),
     ]);
     const requestedArticles: string[] = [];
     const discovered = vi.fn();
@@ -905,7 +1005,7 @@ describe("parseChangelogFeed", () => {
         fetchImpl: async (input) => {
           const url = String(input);
           if (url.includes("opened-months")) return new Response(archiveHtml);
-          if (url.includes("/wp-json/")) return new Response(blogJson);
+          if (url === AI_BLOG_URL) return new Response(blogHtml);
           requestedArticles.push(url);
           return new Response(`<article><p>Readable source for ${url}</p></article>`);
         },
@@ -931,7 +1031,6 @@ describe("parseChangelogFeed", () => {
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("opened-months")) return new Response(archiveHtml);
-      if (url.includes("/wp-json/")) return new Response("[]");
       return new Response("", {
         status: url.endsWith("first") ? 502 : 503,
         statusText: "Service Unavailable",
@@ -973,7 +1072,7 @@ describe("parseChangelogFeed", () => {
           const url = String(input);
           return new Response(url.includes("opened-months")
             ? `<changelog-month data-loaded="true"><article><time datetime="2026-08-15"></time><a class="ChangelogItem-title" href="/changelog/empty-article">Empty article</a></article></changelog-month>`
-            : url.includes("/wp-json/") ? "[]" : articleHtml);
+            : articleHtml);
         },
       })).rejects.toThrow(/Source preparation failed[\s\S]*Empty article[\s\S]*no readable content/i);
       expect(progress).toHaveBeenCalledWith(expect.objectContaining({ succeeded: false }));
@@ -1034,7 +1133,7 @@ describe("parseChangelogFeed", () => {
     const remote = "https://example.com/rss";
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
-      if (url.includes("/wp-json/")) throw new Error("AI & ML must be opt-in");
+      if (url === AI_BLOG_URL) throw new Error("AI & ML must be opt-in");
       if (url.includes("opened-months")) return new Response(`<changelog-month data-loaded="true">
         <article><time datetime="2026-08-18"></time><a class="ChangelogItem-title"
         href="https://example.com/changelog">Changelog update</a></article></changelog-month>`);
@@ -1082,9 +1181,9 @@ describe("parseChangelogFeed", () => {
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = String(input);
       if (url.includes("opened-months")) throw new Error("--feed must replace the changelog");
-      if (url.includes("/wp-json/")) return new Response(JSON.stringify([{
-        title: { rendered: "Opt-in blog" }, link: "https://example.com/blog", date_gmt: "2026-08-21T12:00:00",
-      }]));
+      if (url === AI_BLOG_URL) return new Response(aiBlogIndex([
+        aiBlogCard("Opt-in blog", "https://example.com/blog", "2026-08-21T12:00:00Z"),
+      ]));
       if (url === "https://example.com/blog") return new Response("<article>Blog content.</article>");
       throw new Error(`Unexpected download: ${url}`);
     });

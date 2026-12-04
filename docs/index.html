@@ -165,9 +165,9 @@ copilot-changelog skill --help</code></pre></div>
       <section id="sources" class="doc-section" aria-labelledby="sources-title">
         <p class="eyebrow">Guides / Collection</p>
         <h2 id="sources-title">Your sources. One selection.</h2>
-        <p>By default, the collector uses only the <a href="https://github.blog/changelog/?label=copilot">GitHub Copilot changelog</a>. GitHub Blog <strong>AI &amp; ML</strong> articles are disabled by default; add <code>--include-ai-ml</code> to include them. Use <code>--rss</code> to add one or more RSS URLs or local XML files. Added feeds and the optional blog include every in-range article, not only titles containing “Copilot.”</p>
+        <p>By default, the collector uses only the <a href="https://github.blog/changelog/?label=copilot">GitHub Copilot changelog</a>. GitHub Blog <a href="https://blog.github.com/ai-and-ml/"><strong>AI &amp; ML</strong></a> articles are disabled by default; add <code>--include-ai-ml</code> to include them. Use <code>--rss</code> to add one or more RSS URLs or local XML files. Added feeds and the optional blog include every in-range article, not only titles containing “Copilot.”</p>
         <ol class="steps">
-          <li><strong>Discover.</strong> Query each historical changelog month with <code>opened-months=MM-YYYY</code>, read configured RSS feeds, and paginate the blog API only when opted in.</li>
+          <li><strong>Discover.</strong> Query each historical changelog month with <code>opened-months=MM-YYYY</code>, read configured RSS feeds, and paginate the AI &amp; ML blog index only when opted in.</li>
           <li><strong>Select.</strong> Merge sources, deduplicate URLs, sort newest-first, then apply the global <code>--limit</code>.</li>
           <li><strong>Prepare.</strong> Download selected changelog and blog pages and validate selected RSS content before starting AI enrichment. Unreadable or empty selected content stops the run with a diagnostic; a failed feed is never silently ignored.</li>
         </ol>

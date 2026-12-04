@@ -201,11 +201,11 @@ test.each([false, true])("adds multiple --rss sources with AI & ML opt-in=%s", a
         `<changelog-month data-loaded="true"><article><time datetime="2026-08-18"></time>
           <a class="ChangelogItem-title" href="https://example.com/base">Base change</a></article></changelog-month>`,
       )});
-      if (url.includes("/wp-json/")) {
+      if (url === "https://blog.github.com/ai-and-ml/") {
         if (!${includeAiMl}) throw new Error("Unexpected blog request without --include-ai-ml");
-        return new Response(${JSON.stringify(JSON.stringify([{
-          title: { rendered: "Optional blog" }, link: "https://example.com/blog", date_gmt: "2026-08-21T12:00:00",
-        }]))});
+        return new Response(${JSON.stringify(`<main><article>
+          <h3><a href="https://example.com/blog">Optional blog</a></h3>
+          <time datetime="2026-08-21T12:00:00Z"></time></article></main>`)});
       }
       if (url === ${JSON.stringify(remoteFeed)}) return new Response(${JSON.stringify(rss("Database release", "https://example.com/news", "2026-08-20"))});
       if (url === ${JSON.stringify(duplicateFeed)}) return new Response(${JSON.stringify(rss("Duplicate article", "https://example.com/news/?utm_source=rss#intro", "2026-08-20"))});
@@ -238,7 +238,7 @@ test.each([false, true])("adds multiple --rss sources with AI & ML opt-in=%s", a
     ? ["Optional blog", "Database release", "Local release"]
     : ["Database release", "Local release", "Base change"]);
   const requests: string[] = (await readFile(requestLog, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
-  expect(requests.some((url) => url.includes("/wp-json/"))).toBe(includeAiMl);
+  expect(requests.some((url) => url === "https://blog.github.com/ai-and-ml/")).toBe(includeAiMl);
   expect(requests.some((url) => url.includes("opened-months"))).toBe(true);
   expect(requests).toContain(remoteFeed);
   expect(requests).toContain(duplicateFeed);

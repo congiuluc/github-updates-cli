@@ -12,9 +12,7 @@ import type { ChangelogPost, ChangelogType, DateRange, SourceLink } from "./type
 
 export const CHANGELOG_FEED_URL = "https://github.blog/changelog/feed/?label=copilot";
 export const CHANGELOG_URL = "https://github.blog/changelog/?label=copilot";
-export const AI_BLOG_API_URL = "https://github.blog/wp-json/wp/v2/posts";
-const AI_AND_ML_CATEGORY_ID = 3293;
-const AI_BLOG_PAGE_SIZE = 100;
+export const AI_BLOG_URL = "https://blog.github.com/ai-and-ml/";
 
 function normalizeUrl(url: string, baseUrl?: string): string | undefined {
   try {
@@ -92,7 +90,10 @@ function extractArticleData(
   const $ = load(articleHtml);
   $("script, style, noscript, nav, footer").remove();
   const article = $("article").first();
-  const contentRoot = article.length ? article : $("main").first();
+  const hostname = new URL(url).hostname;
+  const blogContent = hostname === "github.blog" || hostname === "blog.github.com"
+    ? $("main .markdown-body").first() : $();
+  const contentRoot = blogContent.length ? blogContent : article.length ? article : $("main").first();
   const plainText = contentRoot.text().replace(/\s+/g, " ").trim();
   assertReadableSource({ title, url, plainText });
   const links = new Map<string, SourceLink>();
@@ -113,7 +114,7 @@ function extractArticleData(
   if (normalizedSocialImage) imageUrls.add(normalizedSocialImage);
   const author =
     $('meta[name="author"]').attr("content") ??
-    article.find('[rel="author"], .byline, [class*="author"]').first().text().replace(/\s+/g, " ").trim() ??
+    contentRoot.find('[rel="author"], .byline, [class*="author"]').first().text().replace(/\s+/g, " ").trim() ??
     undefined;
   const type = changelogType($(".ChangelogHeader-single-tag .Tag--type").first().text()) ?? fallbackType;
 
@@ -173,12 +174,6 @@ export interface ArticleSelection {
   selected: SelectedArticle[];
   /** In-range discovery decisions, including duplicates and exclusions, used by dry-run and tracing. */
   entries: ArticleSelectionEntry[];
-}
-
-interface AiBlogApiPost {
-  link?: string;
-  date_gmt?: string;
-  title?: { rendered?: string };
 }
 
 export interface ChangelogCollectionProgress {
@@ -259,49 +254,47 @@ function parseArchiveEntries(html: string, range: DateRange): ArchivePost[] {
   return posts;
 }
 
-export function buildAiBlogApiUrl(range: DateRange, page = 1): string {
-  const url = new URL(AI_BLOG_API_URL);
-  url.searchParams.set("categories", String(AI_AND_ML_CATEGORY_ID));
-  url.searchParams.set("after", new Date(range.from.getTime() - 1).toISOString());
-  url.searchParams.set("before", new Date(range.to.getTime() + 1).toISOString());
-  url.searchParams.set("per_page", String(AI_BLOG_PAGE_SIZE));
-  url.searchParams.set("page", String(page));
-  url.searchParams.set("_fields", "link,date_gmt,title");
-  return url.href;
-}
-
-export function parseAiBlogApiPage(json: string, range: DateRange): ArchivePost[] {
-  return uniqueArchivePosts(parseAiBlogApiEntries(json, range));
-}
-
-function parseAiBlogApiEntries(json: string, range: DateRange): ArchivePost[] {
-  const values = JSON.parse(json) as unknown;
-  if (!Array.isArray(values)) throw new TypeError("Expected a JSON array of blog posts.");
+function parseAiBlogIndexPage(html: string, pageUrl: string): { posts: ArchivePost[]; nextUrl?: string } {
+  const $ = load(html);
+  const cards = $("main article");
+  if (!cards.length) {
+    throw new Error(
+      `Could not recognize the GitHub AI & ML blog index at ${pageUrl}. The page format may have changed; update the CLI.`,
+    );
+  }
   const posts: ArchivePost[] = [];
-  for (const value of values as AiBlogApiPost[]) {
-    if (!value.link || !value.date_gmt || !value.title?.rendered) continue;
-    const url = normalizeUrl(value.link, AI_BLOG_API_URL);
-    const publishedAt = new Date(`${value.date_gmt}Z`);
-    const title = load(`<body>${value.title.rendered}</body>`)("body")
-      .text()
-      .replace(/\s+/g, " ")
-      .trim();
-    if (
-      !url ||
-      !title ||
-      Number.isNaN(publishedAt.getTime()) ||
-      publishedAt < range.from ||
-      publishedAt > range.to
-    ) {
-      continue;
+  cards.each((_, element) => {
+    const card = $(element);
+    const link = card.find("h1 a[href], h2 a[href], h3 a[href], h4 a[href], h5 a[href], h6 a[href]").first();
+    const href = link.attr("href")?.trim();
+    const url = href ? normalizeUrl(href, pageUrl) : undefined;
+    const title = link.text().replace(/\s+/g, " ").trim();
+    const dateValue = card.find("time[datetime]").first().attr("datetime");
+    const publishedAt = new Date(dateValue ?? "");
+    if (!url || !title || Number.isNaN(publishedAt.getTime())) {
+      throw new Error(
+        `Could not parse an article on the GitHub AI & ML blog index at ${pageUrl}. The page format may have changed; update the CLI.`,
+      );
     }
     posts.push({ title, url, publishedAt: publishedAt.toISOString() });
+  });
+  const nextLink = $('main nav a[rel~="next"]').first();
+  let nextUrl: string | undefined;
+  if (nextLink.length) {
+    const href = nextLink.attr("href")?.trim();
+    nextUrl = href ? normalizeUrl(href, pageUrl) : undefined;
+    const parsed = nextUrl ? new URL(nextUrl) : undefined;
+    if (!parsed || parsed.origin !== new URL(AI_BLOG_URL).origin ||
+        !/^\/ai-and-ml\/page\/[1-9]\d*\/?$/.test(parsed.pathname)) {
+      throw new Error(`Invalid pagination link on the GitHub AI & ML blog index at ${pageUrl}.`);
+    }
   }
-  return posts;
+  return { posts, nextUrl };
 }
 
 export function canonicalArticleUrl(url: string): string {
   const parsed = new URL(url);
+  if (parsed.hostname === "github.blog") parsed.hostname = "blog.github.com";
   parsed.hash = "";
   for (const key of [...parsed.searchParams.keys()]) {
     if (/^utm_/i.test(key) || /^(fbclid|gclid)$/i.test(key)) parsed.searchParams.delete(key);
@@ -454,7 +447,6 @@ function createTextFetcher(options: ChangelogCollectionOptions) {
     url: string,
     maximumAgeMs: number,
     resourceDescription: string,
-    allowEndOfBlogPages = false,
   ) => {
     const cacheDirectory = options.cacheDirectory ?? defaultNewsCacheDirectory();
     return readThroughNewsCache(
@@ -478,20 +470,6 @@ function createTextFetcher(options: ChangelogCollectionOptions) {
           );
         }
         if (!response.ok) {
-          if (allowEndOfBlogPages && response.status === 400) {
-            const body = await response.text();
-            let problem: unknown;
-            try {
-              problem = JSON.parse(body);
-            } catch (error) {
-              if (!(error instanceof SyntaxError)) throw error;
-              throw new NewsDownloadError(`Could not download ${resourceDescription} from ${url}. HTTP 400 returned invalid JSON.`, { cause: error });
-            }
-            if (typeof problem === "object" && problem !== null &&
-                "code" in problem && problem.code === "rest_post_invalid_page_number") {
-              return "[]";
-            }
-          }
           throw new NewsDownloadError(
             `Could not download ${resourceDescription} from ${url}. The server returned HTTP ${response.status} ${response.statusText || "without a status description"}. Verify that the URL is available and retry.`,
           );
@@ -547,22 +525,22 @@ export async function discoverChangelog(
     }));
   };
   const loadBlog = async (): Promise<ArchivePost[]> => {
-    const firstBlogPage = await fetchText(
-      buildAiBlogApiUrl(range),
-      NEWS_INDEX_CACHE_MAX_AGE_MS,
-      "the GitHub AI & ML blog index",
-    );
-    const blogPosts = parseAiBlogApiEntries(firstBlogPage, range);
-    let pageSize = (JSON.parse(firstBlogPage) as unknown[]).length;
-    for (let page = 2; pageSize === AI_BLOG_PAGE_SIZE; page += 1) {
-      const json = await fetchText(
-        buildAiBlogApiUrl(range, page),
-        NEWS_INDEX_CACHE_MAX_AGE_MS,
-        `page ${page} of the GitHub AI & ML blog index`,
-        true,
-      );
-      blogPosts.push(...parseAiBlogApiEntries(json, range));
-      pageSize = (JSON.parse(json) as unknown[]).length;
+    const blogPosts: ArchivePost[] = [];
+    const visited = new Set<string>();
+    let pageUrl: string | undefined = AI_BLOG_URL;
+    const from = range.from.toISOString();
+    const to = range.to.toISOString();
+    while (pageUrl) {
+      if (visited.has(pageUrl)) {
+        throw new Error(`The GitHub AI & ML blog index contains a pagination loop at ${pageUrl}.`);
+      }
+      visited.add(pageUrl);
+      const html = await fetchText(pageUrl, NEWS_INDEX_CACHE_MAX_AGE_MS, "the GitHub AI & ML blog index");
+      const page = parseAiBlogIndexPage(html, pageUrl);
+      blogPosts.push(...page.posts.filter((post) => post.publishedAt >= from && post.publishedAt <= to));
+      // The index is newest-first, so later pages cannot contain newer articles.
+      if (page.posts.every((post) => post.publishedAt < from)) break;
+      pageUrl = page.nextUrl;
     }
     return blogPosts;
   };
