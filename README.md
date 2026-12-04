@@ -70,6 +70,8 @@ Examples use long options for clarity; **case-sensitive short aliases** remain a
 
 `--rss` accepts RSS and Atom, including repeated occurrences. `--include` / `--exclude` filter titles before the global `--limit`; otherwise all in-range articles are eligible. `--full-articles` fetches linked pages instead of embedded feed text. `--feed` replaces the base changelog; `--rss` and `--include-ai-ml` can still add to it.
 
+Default changelog discovery reads each year archive covered by the date range and filters Copilot entries locally, including on the redesigned GitHub Changelog page.
+
 Languages accept canonical BCP 47 locale tags, such as `de`, `pt-BR`, `zh-Hant` and `ar`, not a fixed language list. AI also localizes slide headings and introductory notes; translation quality depends on the model. When resuming, keep the original locale, model and source options. `--no-ai` does not translate source text and uses English template fallbacks where built-in translations are unavailable.
 
 AI enrichment defaults to **3 concurrent workers**; use `--concurrency 1` for sequential processing (allowed range: 1-8). Interactive terminals show a **WinGet-style block bar**, percentage, article counter, elapsed time and worker rows. Cyan means information, green success, yellow warnings/retries and red failures. `NO_COLOR` disables colors; redirected output and `TERM=dumb` stay plain. `--verbose` keeps scrolling logs and raw JSON traces. The final summary offers an **Open deck** link and a `--resume` reminder for pending articles.

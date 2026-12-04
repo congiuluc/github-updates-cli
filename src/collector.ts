@@ -143,8 +143,9 @@ export function monthSlugsForRange(range: DateRange): string[] {
   return months;
 }
 
-export function buildArchiveUrl(range: DateRange): string {
+export function buildArchiveUrl(range: DateRange, year = range.to.getUTCFullYear()): string {
   const url = new URL(CHANGELOG_URL);
+  url.pathname = `/changelog/${year}/`;
   url.searchParams.set("opened-months", monthSlugsForRange(range).join(","));
   return url.href;
 }
@@ -219,6 +220,25 @@ function uniqueArchivePosts(posts: ArchivePost[]): ArchivePost[] {
 function parseArchiveEntries(html: string, range: DateRange): ArchivePost[] {
   const $ = load(html);
   const posts: ArchivePost[] = [];
+  $("[data-entry][data-labels]").each((_, element) => {
+    const entry = $(element);
+    if (!(entry.attr("data-labels") ?? "").split(/[\s,]+/).includes("copilot")) return;
+    const link = entry.find('a[href*="/changelog/"]').filter((_, anchor) => {
+      const url = normalizeUrl($(anchor).attr("href") ?? "", CHANGELOG_URL);
+      return !!url && /^\/changelog\/\d{4}-\d{2}-\d{2}-/.test(new URL(url).pathname);
+    }).first();
+    const url = normalizeUrl(link.attr("href") ?? "", CHANGELOG_URL);
+    const title = link.text().replace(/\s+/g, " ").trim();
+    const dateValue = entry.find("time[datetime]").first().attr("datetime");
+    if (!url || !title || !dateValue) return;
+    const publishedAt = new Date(dateValue.length === 10 ? `${dateValue}T12:00:00.000Z` : dateValue);
+    if (Number.isNaN(publishedAt.getTime()) || publishedAt < range.from || publishedAt > range.to) return;
+    const types = (entry.attr("data-types") ?? "").split(/[\s,]+/);
+    const type = types.includes("new-releases") ? "Release"
+      : types.includes("improvements") ? "Improvement"
+      : types.includes("deprecations") ? "Retired" : undefined;
+    posts.push({ title, url, publishedAt: publishedAt.toISOString(), ...(type ? { changelogType: type } : {}) });
+  });
   $("changelog-month[data-loaded='true'] .ChangelogItem-title[href]").each((_, element) => {
     const url = normalizeUrl($(element).attr("href") ?? "", CHANGELOG_URL);
     const title = $(element).text().replace(/\s+/g, " ").trim();
@@ -547,10 +567,23 @@ export async function discoverChangelog(
     return blogPosts;
   };
   const additionalFeeds = [...new Set(options.additionalFeeds ?? [])].filter((feed) => feed !== source);
+  const loadArchive = async (): Promise<SelectedArticle[]> => {
+    const posts: SelectedArticle[] = [];
+    for (let year = range.to.getUTCFullYear(); year >= range.from.getUTCFullYear(); year -= 1) {
+      const url = buildArchiveUrl(range, year);
+      const html = await fetchText(url, NEWS_INDEX_CACHE_MAX_AGE_MS, "the GitHub Copilot changelog index");
+      const $ = load(html);
+      if (!$("[data-entry][data-labels], changelog-month").length) {
+        throw new Error(
+          `Could not recognize the GitHub Copilot changelog index at ${url}. The page format may have changed; use --feed with an RSS/Atom source or update the CLI.`,
+        );
+      }
+      posts.push(...parseArchiveEntries(html, range).map((post) => ({ ...post, source: "GitHub Copilot changelog" })));
+    }
+    return posts;
+  };
   const sources = await Promise.allSettled([
-    source ? loadFeed(source) : fetchText(
-      buildArchiveUrl(range), NEWS_INDEX_CACHE_MAX_AGE_MS, "the GitHub Copilot changelog index",
-    ).then((html) => parseArchiveEntries(html, range).map((post) => ({ ...post, source: "GitHub Copilot changelog" }))),
+    source ? loadFeed(source) : loadArchive(),
     ...(options.includeAiMl ? [loadBlog().then((posts) => posts.map((post) => ({ ...post, source: "GitHub AI & ML blog" })))] : []),
     ...additionalFeeds.map(loadFeed),
   ]);

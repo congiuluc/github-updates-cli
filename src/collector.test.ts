@@ -577,6 +577,57 @@ describe("parseChangelogFeed", () => {
     expect(posts[0].title).toBe("July update");
   });
 
+  it("reads redesigned archive cards and filters labels, dates and navigation links", () => {
+    const card = (labels: string, date: string, type: string, title: string) =>
+      `<li data-entry data-labels="${labels}" data-types="${type}">
+        <time datetime="${date}"></time><div><a href="/changelog/?label=copilot">Copilot</a>
+        <a href="/changelog/${date}-update/"><span>${title}</span></a></div></li>`;
+    const posts = parseArchivePage(`<ul>
+      ${card("copilot agents", "2026-08-15", "new-releases", "New &amp; improved")}
+      ${card("copilot", "2026-08-14", "improvements", "Improved")}
+      ${card("copilot", "2026-08-13", "deprecations", "Retired")}
+      ${card("actions", "2026-08-12", "improvements", "Not Copilot")}
+      ${card("copilot", "2026-07-31", "improvements", "Too old")}
+      ${card("copilot", "invalid", "improvements", "Invalid")}
+    </ul>`, august);
+    expect(posts.map(({ title, changelogType }) => ({ title, changelogType }))).toEqual([
+      { title: "New & improved", changelogType: "Release" },
+      { title: "Improved", changelogType: "Improvement" },
+      { title: "Retired", changelogType: "Retired" },
+    ]);
+  });
+
+  it("discovers every year in a cross-year range using year archive URLs", async () => {
+    const directory = await fixtureDirectory();
+    const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+      const year = new URL(String(input)).pathname.split("/")[2];
+      const date = year === "2025" ? "2025-12-31" : "2026-01-01";
+      return new Response(`<li data-entry data-labels="copilot" data-types="improvements">
+        <time datetime="${date}"></time><a href="/changelog/${date}-update/">Update ${year}</a></li>`);
+    });
+    try {
+      const selection = await discoverChangelog({
+        from: new Date("2025-12-30T00:00:00Z"), to: new Date("2026-01-02T23:59:59Z"),
+      }, undefined, { fetchImpl, cacheDirectory: join(directory, "cache") });
+      expect(selection.selected.map((post) => post.title)).toEqual(["Update 2026", "Update 2025"]);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it("reports unrecognized archive markup instead of treating it as an empty date range", async () => {
+    const directory = await fixtureDirectory();
+    try {
+      await expect(discoverChangelog(august, undefined, {
+        cacheDirectory: join(directory, "cache"),
+        fetchImpl: vi.fn(async () => new Response("<main>Unexpected page</main>")),
+      })).rejects.toThrow("Could not recognize the GitHub Copilot changelog index");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   it("builds and parses paginated AI & ML blog queries for the selected period", () => {
     const range = {
       from: new Date("2026-08-01T00:00:00Z"),
@@ -640,7 +691,7 @@ describe("parseChangelogFeed", () => {
     const cacheDirectory = await fixtureDirectory();
     const fetchImpl = vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input));
-      if (url.searchParams.has("opened-months")) return new Response("<html></html>");
+      if (url.searchParams.has("opened-months")) return new Response('<changelog-month data-loaded="true"></changelog-month>');
       if (!url.pathname.includes("wp-json")) return new Response("<article>Readable source.</article>");
       const page = Number(url.searchParams.get("page"));
       if (page > count / 100) {
@@ -677,7 +728,8 @@ describe("parseChangelogFeed", () => {
           cacheDirectory,
           includeAiMl: true,
           fetchImpl: async (input) => String(input).includes("wp-json")
-            ? new Response(JSON.stringify({ code }), { status: 400 }) : new Response("<html></html>"),
+            ? new Response(JSON.stringify({ code }), { status: 400 })
+            : new Response('<changelog-month data-loaded="true"></changelog-month>'),
         })).rejects.toThrow("HTTP 400");
       } finally {
         await rm(cacheDirectory, { recursive: true, force: true });
