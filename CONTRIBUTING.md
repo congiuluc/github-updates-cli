@@ -22,6 +22,12 @@ Tests use temporary directories, mocked network responses and injected Copilot
 sessions. They should not require credentials or spend AI credits. Native packaging
 tests may be skipped on platforms that cannot run them.
 
+Dependabot checks npm and GitHub Actions weekly. CodeQL scans pull requests,
+`main`, and a weekly schedule, including the Windows launcher.
+The `css-what` and `parse5` overrides select security fixes beyond
+Cheerio's declared dependency ranges. Recheck compatibility when updating them
+and remove the overrides when Cheerio supports patched versions directly.
+
 ## Module boundaries
 
 | Area | Entry points | Responsibility |
