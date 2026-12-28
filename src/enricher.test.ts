@@ -162,6 +162,7 @@ test("reports AI content that is not slide-ready", () => {
 test("accepts presentation-ready AI content without revision", async () => {
   const sendPrompt = vi.fn().mockResolvedValue(JSON.stringify({
     section: "IDE",
+    topic: "Agents",
     summary: "Agent sessions keep related work organized and make review faster.",
     notes: ["Group related chats by task", "Review generated changes before merging"],
     details: {
@@ -175,7 +176,7 @@ test("accepts presentation-ready AI content without revision", async () => {
 
   await expect(
     generateSlideReadyContent(sendPrompt, "Initial prompt", ["en"], "Article title"),
-  ).resolves.toMatchObject({ section: "IDE", details: { feature: "Grouped agent sessions" } });
+  ).resolves.toMatchObject({ section: "IDE", topic: "Agents", details: { feature: "Grouped agent sessions" } });
   expect(sendPrompt).toHaveBeenCalledTimes(1);
 });
 

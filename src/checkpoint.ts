@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { sections, sectionDetailKeys, type Section, type EnrichedPost, type SupportedLanguage } from "./types.js";
+import { isTopic } from "./topics.js";
 import { isAiUsage, type AiUsage } from "./usage.js";
 import { isAudience, type Audience } from "./generation.js";
 import { isCanonicalLocale, localizationIssues, parseLocalization, LocalizationValidationError } from "./locales.js";
@@ -69,7 +70,7 @@ function isConfig(value: unknown): value is CheckpointConfig {
 export function isCompletedPost(
   value: unknown, config: Pick<CheckpointConfig, "speakerNotesLanguages"> & Partial<Pick<CheckpointConfig, "slidesLanguage" | "useAi">>,
 ): value is EnrichedPost {
-  if (!isRecord(value) || !isSection(value.section)) return false;
+  if (!isRecord(value) || !isSection(value.section) || (value.topic !== undefined && !isTopic(value.topic))) return false;
   if (value.localization !== undefined || config.useAi) {
     try {
       const localization = parseLocalization(value.localization);

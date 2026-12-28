@@ -45,18 +45,8 @@ from pptx.util import Emu
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from banner import is_changelog_banner  # noqa: E402
-try:
-    from build_deck import wrap_lines, text_w  # same metrics as the renderer
-except Exception:  # pragma: no cover
-    def text_w(t, size, bold=False): return len(t) * size * (7400 if not bold else 7900)
+from build_deck import COPY, SM, topic, wrap_lines, text_w  # noqa: E402
 
-    def wrap_lines(t, size, width, bold=False):
-        n = 0
-        for para in str(t).split("\n"):
-            n += max(1, int(text_w(para, size, bold) // max(1, width)) + 1)
-        return n
-
-SECTIONS = ["Introduzione", "Modelli", "Release", "Improvement", "Governance", "IDE", "Retired", "Chiusura"]
 FONTS = {"Segoe UI", "Segoe UI Semibold", "Segoe UI Light", "Consolas", "Segoe UI Emoji", "Segoe UI Symbol"}
 WEEKLY = re.compile(r"weekly release", re.I)
 REFS = re.compile(r"(^|\s)(fonte\s*:|documentazione ufficiale|immagine dall.articolo|illustrazione generata|"
@@ -162,10 +152,11 @@ def check_static(prs, rep, news):
     if not names:
         rep.warn(0, "sections", "nessuna sezione PowerPoint")
     else:
-        bad = [n for n in names if n not in SECTIONS]
-        order = [n for n in names if n in SECTIONS]
-        if bad: rep.err(0, "sections", f"sezioni non previste: {bad}")
-        if order != SECTIONS: rep.err(0, "sections", f"sezioni mancanti, duplicate o in ordine errato: {order}")
+        active = {topic(n) for n in news or [] if not n.get("exclude") and not WEEKLY.search(n["title"])}
+        expected = ["Introduzione"] + [row[1] for key, row in SM.items() if key in active or (not news and row[1] in names)]
+        if COPY["calendar"] in names: expected.append(COPY["calendar"])
+        expected.append("Chiusura")
+        if names != expected: rep.err(0, "sections", f"sezioni mancanti, duplicate o in ordine errato: {names}")
         rep.info["sections"] = names
     # ground
     grounds = []

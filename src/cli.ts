@@ -125,7 +125,7 @@ const skillFrom = new Date();
 skillFrom.setUTCDate(skillFrom.getUTCDate() - 29);
 program
   .command("skill")
-  .description("Generate the Italian six-section deck with the bundled changelog skill")
+  .description("Generate the Italian topic-based deck with the bundled changelog skill")
   .option("-f, --from <date>", "start date in YYYY-MM-DD", skillFrom.toISOString().slice(0, 10))
   .option("-t, --to <date>", "end date in YYYY-MM-DD", today)
   .option("-o, --output <directory>", "output directory", "output")

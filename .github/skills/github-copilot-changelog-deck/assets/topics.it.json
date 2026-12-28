@@ -1,0 +1,24 @@
+{
+  "topics": [
+    ["modelli", "Modelli", "F778BA", "3A1530", "Modelli, Fusion e benchmark", "modelli"],
+    ["ide", "IDE", "39C5CF", "0B3036", "Editor e ambienti di sviluppo", "ide"],
+    ["cli", "Copilot CLI", "B597FF", "2A1A52", "Copilot nel terminale", "ide"],
+    ["agenti", "Agenti", "3FB950", "10301E", "Agenti e sessioni di lavoro", "release"],
+    ["code-review", "Code review", "F0883E", "3A2014", "Revisione del codice", "improvement"],
+    ["automazioni", "Automazioni", "A371F7", "2A1A52", "Automazioni e flussi di lavoro", "improvement"],
+    ["governance", "Governance", "58A6FF", "0E2545", "Policy, identità e licenze", "governance"],
+    ["metriche", "Metriche", "56D4DD", "0B3036", "Report, utilizzo e telemetria", "governance"],
+    ["sicurezza", "Sicurezza", "FF9B95", "3A1530", "Controlli e protezione del codice", "governance"],
+    ["general", "Altre novità", "C4BEDD", "2A2346", "Aggiornamenti trasversali", "release"],
+    ["github-cloud", "Cloud · Repo GitHub", "79C0FF", "0E2545", "Solo cloud, con repository su GitHub obbligatorio", "release"]
+  ],
+  "calendar": "Calendario",
+  "order": "per argomento, dalla più recente",
+  "agenda": "Le novità sono raggruppate per argomento e ordinate dalla più recente. Il nome apre l'indice nascosto; l'intervallo apre la sezione.",
+  "actions": [
+    {"title": "Aggiorna le policy dei modelli", "body": "Verifica le eventuali date di dismissione e abilita le alternative in tempo."},
+    {"title": "Rivedi la governance", "body": "Controlla policy, metriche e controlli enterprise applicabili al tuo team."},
+    {"title": "Prova le novità principali", "body": "Parti dalle funzionalità disponibili per i repository e i piani che utilizzi."},
+    {"title": "Aggiorna gli IDE", "body": "Verifica le versioni richieste dagli aggiornamenti per il tuo ambiente di sviluppo."}
+  ]
+}

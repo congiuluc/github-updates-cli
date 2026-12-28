@@ -1,4 +1,5 @@
-import { sections, sectionDetailKeys, type Section, type SlideDetailKey, type SupportedLanguage } from "./types.js";
+import { sections, sectionDetailKeys, type SlideDetailKey, type SupportedLanguage } from "./types.js";
+import { topics, type Topic } from "./topics.js";
 import { isRecord } from "./storage.js";
 
 export interface PresentationStrings {
@@ -7,13 +8,13 @@ export interface PresentationStrings {
   update: string;
   updates: string;
   section: string;
-  sectionNames: Record<Section, string>;
+  sectionNames: Record<Topic, string>;
   detailLabels: Record<SlideDetailKey, string>;
 }
 
 export interface IntroductoryNotes {
   introduction: string;
-  sections: Record<Section, string>;
+  sections: Record<Topic, string>;
 }
 
 export interface DeckLocalization {
@@ -79,7 +80,19 @@ function strings<K extends string>(value: unknown, keys: readonly K[], name: str
   return Object.fromEntries(keys.map((key) => [key, value[key]])) as Record<K, string>;
 }
 
-/** Validate model/editor-supplied localization; never fill missing translations with invented copy. */
+function topicStrings(value: unknown, name: string, notes = false): Record<Topic, string> {
+  // Legacy offline exports only translated the five card layouts.
+  if (isRecord(value) && "Announcements" in value && !("Agents" in value)) {
+    const legacy = strings(value, sections, name);
+    return Object.fromEntries(topics.map((topic) => [topic,
+      topic === "IDE" || topic === "Models" ? legacy[topic] :
+        topic === "Governance" ? legacy["Enterprise Admins"] : notes ? legacy.Announcements : topic,
+    ])) as Record<Topic, string>;
+  }
+  return strings(value, topics, name);
+}
+
+/** Validate model/editor-supplied localization. */
 export function parseLocalization(value: unknown): DeckLocalization | undefined {
   if (value === undefined) return undefined;
   if (!isRecord(value)) throw new LocalizationValidationError("localization must be an object.");
@@ -98,7 +111,7 @@ export function parseLocalization(value: unknown): DeckLocalization | undefined 
       locale: value.slides.locale,
       text: {
         ...strings(value.slides.text, ["changelog", "title", "update", "updates", "section"], "localization.slides.text"),
-        sectionNames: strings(value.slides.text.sectionNames, sections, "localization.slides.text.sectionNames"),
+        sectionNames: topicStrings(value.slides.text.sectionNames, "localization.slides.text.sectionNames"),
         detailLabels: strings(value.slides.text.detailLabels, detailKeys, "localization.slides.text.detailLabels"),
       },
     };
@@ -109,7 +122,7 @@ export function parseLocalization(value: unknown): DeckLocalization | undefined 
       if (!isCanonicalLocale(locale) || !isRecord(entry)) throw new LocalizationValidationError(`Invalid introductory-note locale: ${locale}`);
       return [locale, {
         ...strings(entry, ["introduction"], `localization.speakerNotes.${locale}`),
-        sections: strings(entry.sections, sections, `localization.speakerNotes.${locale}.sections`),
+        sections: topicStrings(entry.sections, `localization.speakerNotes.${locale}.sections`, true),
       }];
     }));
   }
@@ -143,7 +156,7 @@ export function localizationIssues(
       for (const token of ["{count}", "{from}", "{to}"]) {
         if (!notes.introduction.includes(token)) issues.push(`localization.speakerNotes.${locale}.introduction must retain ${token}`);
       }
-      for (const section of sections) if (!notes.sections[section].includes("{count}")) {
+      for (const section of topics) if (!notes.sections[section].includes("{count}")) {
         issues.push(`localization.speakerNotes.${locale}.sections.${section} must retain {count}`);
       }
     }
@@ -163,7 +176,7 @@ export function localizationPrompt(slidesLocale: SupportedLanguage, notesLocales
       text: {
         changelog: "GITHUB COPILOT - CHANGELOG", title: "What's new in Copilot?",
         update: "UPDATE", updates: "UPDATES", section: "SECTION",
-        sectionNames: Object.fromEntries(sections.map((section) => [section, section])),
+        sectionNames: Object.fromEntries(topics.map((topic) => [topic, topic === "GitHub Cloud" ? "Cloud · GitHub repos" : topic])),
         detailLabels: Object.fromEntries(detailKeys.map((key) => [key, key])),
       },
     };
@@ -171,7 +184,7 @@ export function localizationPrompt(slidesLocale: SupportedLanguage, notesLocales
   if (customNotes.length) {
     shape.speakerNotes = Object.fromEntries(customNotes.map((locale) => [locale, {
       introduction: "This briefing covers {count} updates published between {from} and {to}.",
-      sections: Object.fromEntries(sections.map((section) => [section, `Introduce the {count} updates in the ${section} section.`])),
+      sections: Object.fromEntries(topics.map((section) => [section, `Introduce the {count} updates in the ${section} section.`])),
     }]));
   }
   return [

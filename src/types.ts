@@ -1,5 +1,6 @@
 import type { ClaimEvidence } from "./generation.js";
 import type { DeckLocalization } from "./locales.js";
+import type { Topic } from "./topics.js";
 
 export const sections = [
   "Models",
@@ -62,6 +63,7 @@ export interface ChangelogPost {
 /** Content accepted by the slide validator, independent of its source and images. */
 export interface GeneratedContent {
   section: Section;
+  topic?: Topic;
   summary: string;
   notes: string[];
   details: Partial<Record<SlideDetailKey, string>>;

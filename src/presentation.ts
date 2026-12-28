@@ -5,13 +5,12 @@ import JSZip from "jszip";
 import PptxGenJS from "pptxgenjs";
 import { outputFileStem } from "./output-naming.js";
 import { formatEvidence } from "./generation.js";
-import { builtinLanguage, isRtlLocale, localeName, type DeckLocalization, type PresentationStrings } from "./locales.js";
+import { builtinLanguage, isRtlLocale, localeName, parseLocalization, type DeckLocalization, type PresentationStrings } from "./locales.js";
+import { inferTopic, topics, type Topic } from "./topics.js";
 import {
-  sections,
   sectionDetailKeys,
   explanatoryDetailKeys,
   type EnrichedPost,
-  type Section,
   type SlideDetailKey,
   type SupportedLanguage,
 } from "./types.js";
@@ -88,10 +87,16 @@ const copy = {
     section: "SECTION",
     sectionNames: {
       Models: "Models",
-      "Enterprise Admins": "Enterprise Admins",
-      Announcements: "Announcements",
       IDE: "IDE",
-      Retirements: "Retirements",
+      "Copilot CLI": "Copilot CLI",
+      Agents: "Agents",
+      "Code review": "Code review",
+      Automation: "Automation",
+      Governance: "Governance",
+      Metrics: "Metrics",
+      Security: "Security",
+      "Other updates": "Other updates",
+      "GitHub Cloud": "Cloud · GitHub repos",
     },
     detailLabels: {
       modelName: "MODEL NAME",
@@ -117,10 +122,16 @@ const copy = {
     section: "SEZIONE",
     sectionNames: {
       Models: "Modelli",
-      "Enterprise Admins": "Amministratori Enterprise",
-      Announcements: "Annunci",
       IDE: "IDE",
-      Retirements: "Dismissioni",
+      "Copilot CLI": "Copilot CLI",
+      Agents: "Agenti",
+      "Code review": "Code review",
+      Automation: "Automazioni",
+      Governance: "Governance",
+      Metrics: "Metriche",
+      Security: "Sicurezza",
+      "Other updates": "Altre novità",
+      "GitHub Cloud": "Cloud · Repo GitHub",
     },
     detailLabels: {
       modelName: "NOME DEL MODELLO",
@@ -149,10 +160,6 @@ function presentationCopy(options: PresentationOptions): PresentationStrings {
 function localeText(locale: SupportedLanguage): TextOptions {
   const rtlMode = isRtlLocale(locale);
   return { lang: locale, rtlMode, ...(rtlMode ? { align: "right" } : {}) };
-}
-
-function sectionLabel(section: Section, options: PresentationOptions): string {
-  return presentationCopy(options).sectionNames[section].toLocaleUpperCase(options.slidesLanguage);
 }
 
 function formatDate(
@@ -342,7 +349,7 @@ function titleSpeakerNotes(
 }
 
 function sectionSpeakerNotes(
-  section: Section,
+  section: Topic,
   count: number,
   languages: SupportedLanguage[],
   localization?: DeckLocalization,
@@ -356,9 +363,9 @@ function sectionSpeakerNotes(
         ? `Questa sezione presenta ${count} ${
             count === 1 ? "aggiornamento" : "aggiornamenti"
           } nella categoria ${copy.it.sectionNames[section]}. Introdurre il tema prima di passare alle singole novità.`
-        : `This section covers ${count} ${copy.en.sectionNames[section].toLowerCase()} ${
+        : `This section covers ${count} ${
             count === 1 ? "update" : "updates"
-          }. Introduce the theme before moving into the individual announcements.`,
+          } on ${copy.en.sectionNames[section]}. Introduce the theme before moving into the individual announcements.`,
     ]),
   );
 }
@@ -434,7 +441,8 @@ function addTitleSlide(
   options: PresentationOptions,
 ): void {
   const labels = presentationCopy(options);
-  const slide = pptx.addSlide();
+  pptx.addSection({ title: labels.changelog });
+  const slide = pptx.addSlide({ sectionTitle: labels.changelog });
   slide.background = { color: palette.ink };
   slide.addShape(pptx.ShapeType.rect, {
     x: 10.38,
@@ -523,13 +531,15 @@ function addTitleSlide(
 
 function addSectionSlide(
   pptx: Presentation,
-  section: Section,
+  section: Topic,
   count: number,
   slideNumber: number,
   options: PresentationOptions,
 ): void {
   const labels = presentationCopy(options);
-  const slide = pptx.addSlide();
+  const sectionTitle = labels.sectionNames[section];
+  pptx.addSection({ title: sectionTitle });
+  const slide = pptx.addSlide({ sectionTitle });
   slide.background = { color: palette.ink };
   slide.addShape(pptx.ShapeType.rect, {
     x: 12.02,
@@ -565,7 +575,7 @@ function addSectionSlide(
     charSpacing: 2,
     margin: 0,
   });
-  slide.addText(labels.sectionNames[section], {
+  slide.addText(sectionTitle, {
     ...localeText(options.slidesLanguage),
     x: 0.7,
     y: 2.7,
@@ -573,6 +583,7 @@ function addSectionSlide(
     h: 1.2,
     fontFace: fonts.heading,
     fontSize: 60,
+    fit: "shrink",
     color: palette.white,
     bold: true,
     margin: 0,
@@ -589,10 +600,11 @@ function addSectionSlide(
 function addPostHero(
   pptx: Presentation,
   post: EnrichedPost,
+  sectionTitle: string,
   slideNumber: number,
   options: PresentationOptions,
 ): void {
-  const slide = pptx.addSlide();
+  const slide = pptx.addSlide({ sectionTitle });
   slide.background = { color: palette.ink };
   const hasImage = Boolean(post.imageDataUri);
   const displayTitle = post.localization?.articleTitle ?? post.title;
@@ -631,11 +643,11 @@ function addPostHero(
     });
     addCopilotMark(pptx, slide, 10.92, 4.95, 1.42);
   }
-  slide.addText(sectionLabel(post.section, options), {
+  slide.addText(sectionTitle.toLocaleUpperCase(options.slidesLanguage), {
     ...localeText(options.slidesLanguage),
     x: 0.72,
     y: 0.65,
-    w: 3.3,
+    w: 5.8,
     h: 0.25,
     fontFace: fonts.mono,
     fontSize: 11,
@@ -695,13 +707,14 @@ function addPostHero(
 function addPostDetails(
   pptx: Presentation,
   post: EnrichedPost,
+  sectionTitle: string,
   slideNumber: number,
   options: PresentationOptions,
 ): void {
   const labels = presentationCopy(options);
   const displayTitle = post.localization?.articleTitle ?? post.title;
   const titleLength = textWidth(displayTitle);
-  const slide = pptx.addSlide();
+  const slide = pptx.addSlide({ sectionTitle });
   slide.background = { color: palette.paper };
   slide.addShape(pptx.ShapeType.rect, {
     x: 12.17,
@@ -712,11 +725,11 @@ function addPostDetails(
     line: { transparency: 100 },
   });
   addCopilotMark(pptx, slide, 11.75, 0.65, 0.68);
-  slide.addText(sectionLabel(post.section, options), {
+  slide.addText(sectionTitle.toLocaleUpperCase(options.slidesLanguage), {
     ...localeText(options.slidesLanguage),
     x: 0.7,
     y: 0.5,
-    w: 3.3,
+    w: 5.8,
     h: 0.25,
     fontFace: fonts.mono,
     fontSize: 10,
@@ -871,7 +884,7 @@ export async function writePresentation(
     const translated = posts.find((post) => post.localization?.speakerNotes?.[locale])?.localization?.speakerNotes?.[locale];
     return translated ? [[locale, translated]] : [];
   }));
-  options = { ...options, localization: { ...(slides ? { slides } : {}), speakerNotes } };
+  options = { ...options, localization: parseLocalization({ ...(slides ? { slides } : {}), speakerNotes }) };
   pptx.rtlMode = isRtlLocale(options.slidesLanguage);
   pptx.layout = "LAYOUT_WIDE";
   pptx.author = "Copilot Changelog CLI";
@@ -885,13 +898,18 @@ export async function writePresentation(
 
   let slideNumber = 1;
   addTitleSlide(pptx, posts, from, to, slideNumber++, options);
-  for (const section of sections) {
-    const sectionPosts = posts.filter((post) => post.section === section);
+  const groups = new Map(topics.map((topic) => [topic, new Array<EnrichedPost>()]));
+  for (const post of posts) {
+    groups.get(post.topic ?? inferTopic(post, post.section))!.push(post);
+  }
+  for (const [topic, sectionPosts] of groups) {
     if (!sectionPosts.length) continue;
-    addSectionSlide(pptx, section, sectionPosts.length, slideNumber++, options);
+    sectionPosts.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+    const sectionTitle = presentationCopy(options).sectionNames[topic];
+    addSectionSlide(pptx, topic, sectionPosts.length, slideNumber++, options);
     for (const post of sectionPosts) {
-      addPostHero(pptx, post, slideNumber++, options);
-      addPostDetails(pptx, post, slideNumber++, options);
+      addPostHero(pptx, post, sectionTitle, slideNumber++, options);
+      addPostDetails(pptx, post, sectionTitle, slideNumber++, options);
     }
   }
 

@@ -58,7 +58,7 @@ test("npm and portable packaging include the redistributable skill without Pytho
   const prefix = ".github/skills/github-copilot-changelog-deck/";
   for (const file of ["SKILL.md", "references/news-record-format.md", "scripts/build_deck.py",
     "scripts/check_deck.py", "scripts/pick_images.py", "scripts/banner.py", "scripts/split_news.py",
-    "assets/cover.jpg", "assets/closer.jpg", ...["modelli", "release", "improvement", "governance", "ide", "retired"]
+    "assets/cover.jpg", "assets/closer.jpg", "assets/topics.it.json", ...["modelli", "release", "improvement", "governance", "ide", "retired"]
       .map((section) => `assets/ic-${section}.png`)]) {
     expect(files).toContain(`${prefix}${file}`);
   }

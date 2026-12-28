@@ -25,8 +25,8 @@ afterEach(async () => { if (directory) await rm(directory, { recursive: true, fo
 
 test("reuses accepted content only for the same source and generation settings", async () => {
   directory = await mkdtemp(join(tmpdir(), "copilot-content-cache-"));
-  await saveAcceptedContent(directory, article, settings);
-  expect(await readAcceptedContent(directory, article, settings)).toMatchObject({ summary: "Summary." });
+  await saveAcceptedContent(directory, { ...article, topic: "Agents" }, settings);
+  expect(await readAcceptedContent(directory, article, settings)).toMatchObject({ summary: "Summary.", topic: "Agents" });
   for (const changed of [
     { ...settings, model: "other" }, { ...settings, audience: "executive" as const },
     { ...settings, slidesLanguage: "it" as const }, { ...settings, evidence: true },

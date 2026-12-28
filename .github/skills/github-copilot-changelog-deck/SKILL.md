@@ -1,7 +1,7 @@
 ---
 name: github-copilot-changelog-deck
 description: |
-  Builds an Italian PowerPoint deck of GitHub Copilot news from the GitHub Changelog (label copilot), default last 30 days: cover + detail slide per news in 6 fixed sections (Modelli, Release, Improvement, Governance, IDE, Retired), dark Fluent 2 theme, explanatory images, retirement calendar, clickable agenda; article reference only in speaker notes. Rendered by the bundled build_deck.py, so it works in Cowork and in GitHub Copilot (CLI / VS Code). Use when the user asks "prepara il deck con le novità di GitHub Copilot", "deck changelog Copilot dell'ultimo mese", "aggiorna il deck changelog Copilot", "presentazione novità GitHub Copilot". Do NOT use for news of other products (Azure, M365 Copilot), a text-only summary, or editing an unrelated presentation (use pptx).
+  Builds an Italian PowerPoint deck of GitHub Copilot news from the GitHub Changelog (label copilot), default last 30 days: cover + detail slide per news grouped by topic, newest first, with a separate topic for cloud-only features requiring GitHub repositories. Dark Fluent 2 theme, explanatory images, retirement calendar, clickable agenda; article reference only in speaker notes. Rendered by the bundled build_deck.py, so it works in Cowork and in GitHub Copilot (CLI / VS Code). Use when the user asks "prepara il deck con le novità di GitHub Copilot", "deck changelog Copilot dell'ultimo mese", "aggiorna il deck changelog Copilot", "presentazione novità GitHub Copilot". Do NOT use for news of other products (Azure, M365 Copilot), a text-only summary, or editing an unrelated presentation (use pptx).
 license: Personal use
 metadata:
   category: productivity
@@ -10,13 +10,14 @@ metadata:
 
 # GitHub Copilot – Novità dal changelog (deck)
 
-Every Copilot post of the GitHub Changelog in the period becomes a cover slide + a detail slide, grouped in six
-coloured sections, in Italian. The deck is ALWAYS rendered by `scripts/build_deck.py` (python-pptx, portable):
+Every Copilot post of the GitHub Changelog in the period becomes a cover slide + a detail slide, grouped by
+topic, in Italian. The deck is ALWAYS rendered by `scripts/build_deck.py` (python-pptx, portable):
 the agent's job is to collect the news, write correct Italian records, pick the images and run the renderer.
 
 ## Regole non negoziabili (check every item before delivering)
 - [ ] **Italiano ovunque**: slide text, summaries, points, speaker notes and the final reply. Only post titles stay in original English (plus product/model names). Never "ENGLISH" notes.
-- [ ] **Esattamente 6 sezioni**, in this order: Modelli · Release · Improvement · Governance · IDE · Retired. Keep empty sections with a zero count and a hidden empty index. No "Announcements", "Enterprise Admins" or other catch-all. Classify (test in this order, first match wins):
+- [ ] **One section per active topic**. Set `category` by subject, regardless of release type: `modelli`, `ide`, `cli`, `agenti`, `code-review`, `automazioni`, `governance`, `metriche`, `sicurezza`, `general`, `github-cloud`. Reserve `github-cloud` for cloud-only features that require a GitHub-hosted repository. Local or multi-host workflows, optional integrations and mentions of cloud alone stay in the ordinary topic.
+- [ ] **Detail layout**: independently assign `section` using these rules (source type Retired always uses `retired`):
   - `modelli` = models, model availability in plans/clients, Fusion/HydraFusion/auto routing, model benchmarks — even when typed Release/Improvement;
   - `retired` = deprecations, retirements, end of support;
   - `governance` = admin, policies, managed settings, billing, usage metrics/telemetry, seats/licences, audit, identity, admin-facing security;
@@ -67,7 +68,7 @@ the agent's job is to collect the news, write correct Italian records, pick the 
 2. Save it as `deck/list.json`, then `python SKILL_DIR/scripts/split_news.py deck/list.json deck/news --start <start> --end <end>` → `master.json` (ids) + `in_0..3.json`, weekly roundups removed.
 
 ### 2. Write the records (Italian)
-One record per post, format and length limits in `references/news-record-format.md` (examples: `assets/example-news.json`). Read each post (or its RSS item) and keep only facts written there; assign `section` with the rules above. `doc_links` is optional and is not shown in the deck: no need to collect it. With more than 20 posts, parallelise where the environment can (Cowork: four background sub-agents with the brief in that reference, one per `in_k.json`). Merge everything into `deck/news.json` and check every id of `master.json` has a record.
+One record per post, format and length limits in `references/news-record-format.md` (examples: `assets/example-news.json`). Read each post (or its RSS item) and keep only facts written there; assign `category` and `section` with the rules above. `doc_links` is optional and is not shown in the deck: no need to collect it. With more than 20 posts, parallelise where the environment can (Cowork: four background sub-agents with the brief in that reference, one per `in_k.json`). Merge everything into `deck/news.json` and check every id of `master.json` has a record.
 
 ### 3. Images (article first)
 **Priority** for each news: (1) the explanatory image in the post body — screenshot, UI, diagram, infographic, code; (2) the post's `og:image`, only if it is not the banner; (3) a generated illustration (Cowork) or, without an image generator, the section icon.
@@ -82,7 +83,7 @@ python SKILL_DIR/scripts/build_deck.py --news deck/news.json --config deck/deck_
   --images deck/images --assets SKILL_DIR/assets \
   --out "deck/GitHub Copilot - Novità dal changelog (<periodo>).pptx"
 ```
-It enforces the layout rules itself (see `references/design-spec.md`): one dark ground, 6 sections newest-first, auto-fit text ≥ 11 pt, per-section detail layouts, clickable agenda/index, notes = article reference only ("Articolo: <titolo originale> – GitHub Changelog, <data>" + URL), no references/captions on slides (no source footer, no visible URL or external hyperlink, no image caption), the news date bottom-right on every cover and detail slide (yyyy-MM-dd on a small opaque tag, readable over images), section index slides hidden by default (still reachable through the agenda/index links), no mid-word breaks (auto-fit shrinks the text until the longest word fits on one line; hero values are sized to stay on one line), retirement calendar, PowerPoint sections. It never places a banner (safety net: a news whose image is a banner falls back to the section icon and is listed in `banner_rejected`). It prints one JSON line: `out, slides, news, per_section, dropped, size_mb, images` (article / generated / icon counts) `, banner_rejected`.
+The renderer enforces `references/design-spec.md`: one dark ground, newest-first within each topic, auto-fit text ≥ 11 pt, the original detail layouts, clickable agenda and hidden indexes, article references only in notes, bottom-right dates, no mid-word breaks, a shared retirement calendar and native PowerPoint sections. It replaces banners with icons. The JSON summary contains `out, slides, news, per_section` (counts by `category`), `dropped, size_mb, images` (article / generated / icon counts) and `banner_rejected`.
 
 ### 5. Verifica UI (obbligatoria)
 1. Read the `build_deck.py` JSON summary: `slides` = 3 + per section (1 divider + max(1, ⌈n/7⌉) index + 2n) + calendar + 1 closer (hidden index slides count too); `size_mb` < 15 (else check that `images/` holds no huge or duplicated files); every `dropped` entry is a weekly roundup, an out-of-period post or a bad `section` you then fix; `images` counts as expected; every `banner_rejected` id must end up with a generated illustration or the section icon, never a banner.
@@ -111,7 +112,7 @@ It enforces the layout rules itself (see `references/design-spec.md`): one dark 
 - Caveats: ids with `url: null`, file size.
 
 ## Output format
-One `.pptx` named "GitHub Copilot - Novità dal changelog (<periodo>).pptx": cover, panoramica, agenda, per section divider + index (hidden by default, reachable from the agenda/index links) + cover/detail pairs (news date bottom-right, yyyy-MM-dd), Retired calendar, closing slide; PowerPoint sections Introduzione · Modelli · Release · Improvement · Governance · IDE · Retired · Chiusura. No source, link, URL or image caption on any slide; each news slide's speaker notes hold only the article reference (original title, date, URL). A ~90-news period ≈ 200 slides (hidden index slides included), ≈ 6 MB.
+One `.pptx` named "GitHub Copilot - Novità dal changelog (<periodo>).pptx": cover, panoramica, agenda, per topic divider + hidden index + cover/detail pairs, optional retirement calendar, closing slide. PowerPoint sections: Introduzione · populated topics from `assets/topics.it.json` · Calendario (if applicable) · Chiusura. Each news slide's speaker notes hold only the article reference (original title, date, URL).
 
 ## Tools used
 Web fetch / web search (changelog, RSS, posts) · Bash/Python (curl or requests for image downloads) for `split_news.py`, `banner.py`, `pick_images.py`, `build_deck.py`, `check_deck.py` · LibreOffice `soffice` (render check) and pypdfium2 (PDF reading) · Cowork only: `task` sub-agents (extraction), `core-RunScript` + `host-ImageGenerate` (illustrations), `host-CopyArtifact` (publish to output), `host-GetArtifactModel` + `core-RenderArtifact` (QA).
@@ -121,9 +122,9 @@ Web fetch / web search (changelog, RSS, posts) · Bash/Python (curl or requests 
 User: "prepara il deck con le novità di GitHub Copilot dal 1 ottobre"
 → 90 posts in the RSS/label pages, 4 weekly roundups excluded → 86 Italian records
 → pick_images.py --update: article images kept (banners rejected by look via banner.py) → generated illustrations for the rest (Cowork)
-→ build_deck.py → {"slides": 200, "news": 86, "per_section": {"modelli": 14, "release": 23, ...}, "size_mb": 5.8, "images": {"article": ..., "generated": ..., "icon": ...}, "banner_rejected": [...]}
+→ build_deck.py → {"slides": 200, "news": 86, "per_section": {"modelli": 14, "ide": 23, ...}, "size_mb": 5.8, "images": {"article": ..., "generated": ..., "icon": ...}, "banner_rejected": [...]}
 → check_deck.py --render → {"errors": 0, "warnings": 3, ...} (references: 0; date: every news slide dated bottom-right; hidden: 15 index slides hidden; word_break: 0); contact sheets in qa/sheets/ looked at
-→ reply: "Deck pronto: 200 slide, 86 news. Modelli 4–35 (14) · Release 36–86 (23) · … Esclusi i 4 riepiloghi settimanali. Le 15 slide indice sono nascoste (raggiungibili da agenda e indici); data aaaa-MM-gg in basso a destra su ogni news. Verifica UI: 0 errori, 3 avvisi (nomi di impostazioni in inglese citati nel testo)."
+→ reply: "Deck pronto: 200 slide, 86 news. Modelli 4–34 (14) · IDE 35–85 (23) · … Esclusi i 4 riepiloghi settimanali. Le 15 slide indice sono nascoste (raggiungibili da agenda e indici); data aaaa-MM-gg in basso a destra su ogni news. Verifica UI: 0 errori, 3 avvisi (nomi di impostazioni in inglese citati nel testo)."
 ```
 
 ## Bundled files
