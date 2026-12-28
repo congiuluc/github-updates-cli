@@ -50,7 +50,7 @@
   ],
   "dependencies": {
     "@github/copilot": "1.0.80",
-    "@github/copilot-sdk": "^1.0.11",
+    "@github/copilot-sdk": "^1.0.34",
     "cheerio": "^1.2.0",
     "commander": "^15.0.0",
     "fast-xml-parser": "^5.12.1",
