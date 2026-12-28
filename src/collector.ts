@@ -1,6 +1,5 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import { load, type CheerioAPI } from "cheerio";
 import { XMLValidator } from "fast-xml-parser";
 import {
   NEWS_ARTICLE_CACHE_MAX_AGE_MS,
@@ -8,6 +7,7 @@ import {
   defaultNewsCacheDirectory,
   readThroughNewsCache,
 } from "./news-cache.js";
+import { parseHtml, parseXml } from "./html-dom.js";
 import type { ChangelogPost, ChangelogType, DateRange, SourceLink } from "./types.js";
 
 export const CHANGELOG_FEED_URL = "https://github.blog/changelog/feed/?label=copilot";
@@ -49,21 +49,21 @@ function articleData(
   baseUrl = url,
   type?: ChangelogType,
 ): ChangelogPost {
-  const $ = load(html);
-  $("script, style, noscript").remove();
+  const document = parseHtml(html);
+  document.querySelectorAll("script, style, noscript").forEach((element) => element.remove());
 
   const links = new Map<string, SourceLink>();
-  $("a[href]").each((_, element) => {
-    const href = normalizeUrl($(element).attr("href") ?? "", xmlBase($(element), baseUrl));
+  document.querySelectorAll("a[href]").forEach((element) => {
+    const href = normalizeUrl(element.getAttribute("href") ?? "", xmlBase(element, baseUrl));
     if (!href || href === url) return;
-    const label = $(element).text().replace(/\s+/g, " ").trim() || new URL(href).hostname;
+    const label = (element.textContent ?? "").replace(/\s+/g, " ").trim() || new URL(href).hostname;
     links.set(href, { label, url: href });
   });
 
   const imageUrls = new Set<string>();
-  $("img[src], video[poster]").each((_, element) => {
-    const source = $(element).attr("src") ?? $(element).attr("poster") ?? "";
-    const url = normalizeUrl(source, xmlBase($(element), baseUrl));
+  document.querySelectorAll("img[src], video[poster]").forEach((element) => {
+    const source = element.getAttribute("src") ?? element.getAttribute("poster") ?? "";
+    const url = normalizeUrl(source, xmlBase(element, baseUrl));
     if (url) imageUrls.add(url);
   });
 
@@ -73,7 +73,7 @@ function articleData(
     publishedAt,
     ...(type ? { changelogType: type } : {}),
     author,
-    plainText: $("body").text().replace(/\s+/g, " ").trim(),
+    plainText: (document.body?.textContent ?? "").replace(/\s+/g, " ").trim(),
     html,
     imageUrls: [...imageUrls],
     links: [...links.values()],
@@ -87,36 +87,35 @@ function extractArticleData(
   articleHtml: string,
   fallbackType?: ChangelogType,
 ): ChangelogPost {
-  const $ = load(articleHtml);
-  $("script, style, noscript, nav, footer").remove();
-  const article = $("article").first();
+  const document = parseHtml(articleHtml);
+  document.querySelectorAll("script, style, noscript, nav, footer").forEach((element) => element.remove());
+  const article = document.querySelector("article");
   const hostname = new URL(url).hostname;
   const blogContent = hostname === "github.blog" || hostname === "blog.github.com"
-    ? $("main .markdown-body").first() : $();
-  const contentRoot = blogContent.length ? blogContent : article.length ? article : $("main").first();
-  const plainText = contentRoot.text().replace(/\s+/g, " ").trim();
+    ? document.querySelector("main .markdown-body") : null;
+  const contentRoot = blogContent ?? article ?? document.querySelector("main") ?? document.createElement("div");
+  const plainText = (contentRoot.textContent ?? "").replace(/\s+/g, " ").trim();
   assertReadableSource({ title, url, plainText });
   const links = new Map<string, SourceLink>();
-  contentRoot.find("a[href]").each((_, element) => {
-    const href = normalizeUrl($(element).attr("href") ?? "", url);
+  contentRoot.querySelectorAll("a[href]").forEach((element) => {
+    const href = normalizeUrl(element.getAttribute("href") ?? "", url);
     if (!href || href === url) return;
-    const label = $(element).text().replace(/\s+/g, " ").trim() || new URL(href).hostname;
+    const label = (element.textContent ?? "").replace(/\s+/g, " ").trim() || new URL(href).hostname;
     links.set(href, { label, url: href });
   });
   const imageUrls = new Set<string>();
-  contentRoot.find("img[src], video[poster]").each((_, element) => {
-    const source = $(element).attr("src") ?? $(element).attr("poster") ?? "";
+  contentRoot.querySelectorAll("img[src], video[poster]").forEach((element) => {
+    const source = element.getAttribute("src") ?? element.getAttribute("poster") ?? "";
     const imageUrl = normalizeUrl(source, url);
     if (imageUrl) imageUrls.add(imageUrl);
   });
-  const socialImage = $('meta[property="og:image"]').attr("content");
+  const socialImage = document.querySelector('meta[property="og:image"]')?.getAttribute("content");
   const normalizedSocialImage = socialImage ? normalizeUrl(socialImage, url) : undefined;
   if (normalizedSocialImage) imageUrls.add(normalizedSocialImage);
   const author =
-    $('meta[name="author"]').attr("content") ??
-    contentRoot.find('[rel="author"], .byline, [class*="author"]').first().text().replace(/\s+/g, " ").trim() ??
-    undefined;
-  const type = changelogType($(".ChangelogHeader-single-tag .Tag--type").first().text()) ?? fallbackType;
+    document.querySelector('meta[name="author"]')?.getAttribute("content") ??
+    contentRoot.querySelector('[rel="author"], .byline, [class*="author"]')?.textContent?.replace(/\s+/g, " ").trim();
+  const type = changelogType(document.querySelector(".ChangelogHeader-single-tag .Tag--type")?.textContent ?? "") ?? fallbackType;
 
   return {
     title,
@@ -125,7 +124,7 @@ function extractArticleData(
     ...(type ? { changelogType: type } : {}),
     author: author || undefined,
     plainText,
-    html: contentRoot.html() ?? "",
+    html: contentRoot.innerHTML,
     imageUrls: [...imageUrls],
     links: [...links.values()],
   };
@@ -213,31 +212,30 @@ function uniqueArchivePosts(posts: ArchivePost[]): ArchivePost[] {
 }
 
 function parseArchiveEntries(html: string, range: DateRange): ArchivePost[] {
-  const $ = load(html);
+  const document = parseHtml(html);
   const posts: ArchivePost[] = [];
-  $("[data-entry][data-labels]").each((_, element) => {
-    const entry = $(element);
-    if (!(entry.attr("data-labels") ?? "").split(/[\s,]+/).includes("copilot")) return;
-    const link = entry.find('a[href*="/changelog/"]').filter((_, anchor) => {
-      const url = normalizeUrl($(anchor).attr("href") ?? "", CHANGELOG_URL);
+  document.querySelectorAll("[data-entry][data-labels]").forEach((entry) => {
+    if (!(entry.getAttribute("data-labels") ?? "").split(/[\s,]+/).includes("copilot")) return;
+    const link = [...entry.querySelectorAll('a[href*="/changelog/"]')].find((anchor) => {
+      const url = normalizeUrl(anchor.getAttribute("href") ?? "", CHANGELOG_URL);
       return !!url && /^\/changelog\/\d{4}-\d{2}-\d{2}-/.test(new URL(url).pathname);
-    }).first();
-    const url = normalizeUrl(link.attr("href") ?? "", CHANGELOG_URL);
-    const title = link.text().replace(/\s+/g, " ").trim();
-    const dateValue = entry.find("time[datetime]").first().attr("datetime");
+    });
+    const url = normalizeUrl(link?.getAttribute("href") ?? "", CHANGELOG_URL);
+    const title = (link?.textContent ?? "").replace(/\s+/g, " ").trim();
+    const dateValue = entry.querySelector("time[datetime]")?.getAttribute("datetime");
     if (!url || !title || !dateValue) return;
     const publishedAt = new Date(dateValue.length === 10 ? `${dateValue}T12:00:00.000Z` : dateValue);
     if (Number.isNaN(publishedAt.getTime()) || publishedAt < range.from || publishedAt > range.to) return;
-    const types = (entry.attr("data-types") ?? "").split(/[\s,]+/);
+    const types = (entry.getAttribute("data-types") ?? "").split(/[\s,]+/);
     const type = types.includes("new-releases") ? "Release"
       : types.includes("improvements") ? "Improvement"
       : types.includes("deprecations") ? "Retired" : undefined;
     posts.push({ title, url, publishedAt: publishedAt.toISOString(), ...(type ? { changelogType: type } : {}) });
   });
-  $("changelog-month[data-loaded='true'] .ChangelogItem-title[href]").each((_, element) => {
-    const url = normalizeUrl($(element).attr("href") ?? "", CHANGELOG_URL);
-    const title = $(element).text().replace(/\s+/g, " ").trim();
-    const dateValue = $(element).closest("article").find("time[datetime]").first().attr("datetime");
+  document.querySelectorAll("changelog-month[data-loaded='true'] .ChangelogItem-title[href]").forEach((element) => {
+    const url = normalizeUrl(element.getAttribute("href") ?? "", CHANGELOG_URL);
+    const title = (element.textContent ?? "").replace(/\s+/g, " ").trim();
+    const dateValue = element.closest("article")?.querySelector("time[datetime]")?.getAttribute("datetime");
     if (!url || !title || !dateValue) return;
     const publishedAt = new Date(`${dateValue}T12:00:00.000Z`);
     if (
@@ -248,28 +246,27 @@ function parseArchiveEntries(html: string, range: DateRange): ArchivePost[] {
       return;
     }
 
-    const type = changelogType($(element).closest("article").find(".Tag--type, .Tag--type-alt").first().text());
+    const type = changelogType(element.closest("article")?.querySelector(".Tag--type, .Tag--type-alt")?.textContent ?? "");
     posts.push({ title, url, publishedAt: publishedAt.toISOString(), ...(type ? { changelogType: type } : {}) });
   });
   return posts;
 }
 
 function parseAiBlogIndexPage(html: string, pageUrl: string): { posts: ArchivePost[]; nextUrl?: string } {
-  const $ = load(html);
-  const cards = $("main article");
+  const document = parseHtml(html);
+  const cards = [...document.querySelectorAll("main article")];
   if (!cards.length) {
     throw new Error(
       `Could not recognize the GitHub AI & ML blog index at ${pageUrl}. The page format may have changed; update the CLI.`,
     );
   }
   const posts: ArchivePost[] = [];
-  cards.each((_, element) => {
-    const card = $(element);
-    const link = card.find("h1 a[href], h2 a[href], h3 a[href], h4 a[href], h5 a[href], h6 a[href]").first();
-    const href = link.attr("href")?.trim();
+  cards.forEach((card) => {
+    const link = card.querySelector("h1 a[href], h2 a[href], h3 a[href], h4 a[href], h5 a[href], h6 a[href]");
+    const href = link?.getAttribute("href")?.trim();
     const url = href ? normalizeUrl(href, pageUrl) : undefined;
-    const title = link.text().replace(/\s+/g, " ").trim();
-    const dateValue = card.find("time[datetime]").first().attr("datetime");
+    const title = (link?.textContent ?? "").replace(/\s+/g, " ").trim();
+    const dateValue = card.querySelector("time[datetime]")?.getAttribute("datetime");
     const publishedAt = new Date(dateValue ?? "");
     if (!url || !title || Number.isNaN(publishedAt.getTime())) {
       throw new Error(
@@ -278,10 +275,10 @@ function parseAiBlogIndexPage(html: string, pageUrl: string): { posts: ArchivePo
     }
     posts.push({ title, url, publishedAt: publishedAt.toISOString() });
   });
-  const nextLink = $('main nav a[rel~="next"]').first();
+  const nextLink = document.querySelector('main nav a[rel~="next"]');
   let nextUrl: string | undefined;
-  if (nextLink.length) {
-    const href = nextLink.attr("href")?.trim();
+  if (nextLink) {
+    const href = nextLink.getAttribute("href")?.trim();
     nextUrl = href ? normalizeUrl(href, pageUrl) : undefined;
     const parsed = nextUrl ? new URL(nextUrl) : undefined;
     if (!parsed || parsed.origin !== new URL(AI_BLOG_URL).origin ||
@@ -304,16 +301,14 @@ export function canonicalArticleUrl(url: string): string {
   return parsed.href;
 }
 
-type XmlNode = ReturnType<CheerioAPI>;
-
-function xmlChildren(node: XmlNode, name: string): XmlNode {
-  return node.children().filter((_, element) => element.name.split(":").at(-1) === name);
+function xmlChildren(node: Element, name: string): Element[] {
+  return [...node.children].filter((element) => element.localName === name);
 }
 
-function xmlBase(node: XmlNode, sourceUrl?: string, fallbackUrl = sourceUrl): string | undefined {
+function xmlBase(node: Element, sourceUrl?: string, fallbackUrl = sourceUrl): string | undefined {
   const bases: string[] = [];
-  for (let current = node; current.length; current = current.parent()) {
-    const base = current.attr("xml:base");
+  for (let current: Element | null = node; current; current = current.parentElement) {
+    const base = current.getAttribute("xml:base");
     if (base) bases.unshift(base);
   }
   return bases.length
@@ -321,10 +316,10 @@ function xmlBase(node: XmlNode, sourceUrl?: string, fallbackUrl = sourceUrl): st
     : fallbackUrl;
 }
 
-function atomHtml(node: XmlNode): string {
-  const type = node.attr("type") ?? "text";
-  if (type === "xhtml") return node.html() ?? "";
-  const text = node.text();
+function atomHtml(node: Element | undefined): string {
+  const type = node?.getAttribute("type") ?? "text";
+  if (type === "xhtml") return node?.innerHTML ?? "";
+  const text = node?.textContent ?? "";
   if (type === "html" || type === "text/html") return text;
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -332,57 +327,59 @@ function atomHtml(node: XmlNode): string {
 function parseFeedEntries(xml: string, range: DateRange, sourceUrl?: string): ChangelogPost[] {
   const validation = XMLValidator.validate(xml);
   if (validation !== true) throw new Error(`Invalid RSS/XML: ${validation.err.msg}`);
-  const $ = load(xml, { xml: true });
-  const root = $.root().children().first();
-  const atom = root.get(0)?.name.split(":").at(-1) === "feed";
-  const channel = xmlChildren(root, "channel").first();
-  if (!atom && (root.get(0)?.name !== "rss" || !channel.length)) {
+  const root = parseXml(xml).documentElement;
+  const atom = root.localName === "feed";
+  const channel = xmlChildren(root, "channel")[0];
+  if (!atom && (root.localName !== "rss" || !channel)) {
     throw new Error("Expected an RSS document with an rss/channel element or an Atom feed element.");
   }
   const posts: ChangelogPost[] = [];
-  xmlChildren(atom ? root : channel, atom ? "entry" : "item").each((_, element) => {
-    const item = $(element);
-    const child = (name: string) => xmlChildren(item, name).first();
+  for (const item of xmlChildren(atom ? root : channel!, atom ? "entry" : "item")) {
+    const child = (name: string) => xmlChildren(item, name)[0];
     const titleNode = child("title");
-    const title = (atom ? load(atomHtml(titleNode))("body").text() : titleNode.text())
+    const title = (atom ? parseHtml(atomHtml(titleNode)).body?.textContent ?? "" : titleNode?.textContent ?? "")
       .replace(/\s+/g, " ").trim();
-    const dates = atom ? [child("published").text(), child("updated").text()] : [child("pubDate").text()];
+    const dates = atom
+      ? [child("published")?.textContent ?? "", child("updated")?.textContent ?? ""]
+      : [child("pubDate")?.textContent ?? ""];
     const publishedAt = dates.map((date) => new Date(date.trim())).find((date) => !Number.isNaN(date.getTime()));
-    if (!title || !publishedAt || publishedAt < range.from || publishedAt > range.to) return;
+    if (!title || !publishedAt || publishedAt < range.from || publishedAt > range.to) continue;
 
     let url: string | undefined;
     if (atom) {
-      const links = xmlChildren(item, "link").filter((_, link) => {
-        const rel = $(link).attr("rel");
+      const links = xmlChildren(item, "link").filter((link) => {
+        const rel = link.getAttribute("rel");
         return !rel || rel === "alternate";
-      }).toArray().sort((a, b) => {
-        const isHtml = (node: typeof a) => /^(text\/html|application\/xhtml\+xml)$/i.test($(node).attr("type") ?? "");
+      }).sort((a, b) => {
+        const isHtml = (node: Element) => /^(text\/html|application\/xhtml\+xml)$/i.test(node.getAttribute("type") ?? "");
         return Number(isHtml(b)) - Number(isHtml(a));
       });
       for (const link of links) {
-        const href = $(link).attr("href")?.trim();
-        if (href) url = normalizeUrl(href, xmlBase($(link), sourceUrl));
+        const href = link.getAttribute("href")?.trim();
+        if (href) url = normalizeUrl(href, xmlBase(link, sourceUrl));
         if (url) break;
       }
     } else {
       const link = child("link");
-      if (link.text().trim()) url = normalizeUrl(link.text().trim(), xmlBase(link, sourceUrl));
+      const href = link?.textContent?.trim();
+      if (href && link) url = normalizeUrl(href, xmlBase(link, sourceUrl));
     }
-    if (!url) return;
+    if (!url) continue;
 
     const content = atom ? child("content") : child("encoded");
-    const body = content.length && (!atom || !content.attr("src"))
+    const body = content && (!atom || !content.getAttribute("src"))
       ? content : child(atom ? "summary" : "description");
-    const html = atom ? atomHtml(body) : body.text();
+    const html = atom ? atomHtml(body) : body?.textContent ?? "";
+    const itemAuthor = child("author");
     const author = atom
-      ? xmlChildren(child("author").length ? child("author") : xmlChildren(root, "author").first(), "name").first().text()
-      : (child("creator").text() || child("author").text());
-    const baseUrl = xmlBase(body.length ? body : item, sourceUrl, atom ? sourceUrl ?? url : url) ?? url;
-    const type = xmlChildren(item, "category").toArray()
-      .map((category) => changelogType(atom ? ($(category).attr("term") ?? "") : $(category).text()))
+      ? xmlChildren(itemAuthor ?? xmlChildren(root, "author")[0] ?? root, "name")[0]?.textContent ?? ""
+      : (child("creator")?.textContent ?? "") || (itemAuthor?.textContent ?? "");
+    const baseUrl = xmlBase(body ?? item, sourceUrl, atom ? sourceUrl ?? url : url) ?? url;
+    const type = xmlChildren(item, "category")
+      .map((category) => changelogType(atom ? (category.getAttribute("term") ?? "") : category.textContent ?? ""))
       .find((value) => value !== undefined);
     posts.push(articleData(title, url, publishedAt.toISOString(), html, author.trim() || undefined, baseUrl, type));
-  });
+  }
   return posts;
 }
 
@@ -550,8 +547,7 @@ export async function discoverChangelog(
     for (let year = range.to.getUTCFullYear(); year >= range.from.getUTCFullYear(); year -= 1) {
       const url = buildArchiveUrl(range, year);
       const html = await fetchText(url, NEWS_INDEX_CACHE_MAX_AGE_MS, "the GitHub Copilot changelog index");
-      const $ = load(html);
-      if (!$("[data-entry][data-labels], changelog-month").length) {
+      if (!parseHtml(html).querySelector("[data-entry][data-labels], changelog-month")) {
         throw new Error(
           `Could not recognize the GitHub Copilot changelog index at ${url}. The page format may have changed; use --feed with an RSS/Atom source or update the CLI.`,
         );

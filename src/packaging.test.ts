@@ -62,9 +62,9 @@ test("npm and portable packaging include the redistributable skill without Pytho
       .map((section) => `assets/ic-${section}.png`)]) {
     expect(files).toContain(`${prefix}${file}`);
   }
-  expect(files.filter((file) => file.startsWith(prefix))).not.toEqual(
-    expect.arrayContaining([expect.stringMatching(/__pycache__|\.pyc$/)]),
-  );
+  expect(files.filter((file) => file.startsWith(prefix)).some(
+    (file) => file.split("/").includes("__pycache__") || file.endsWith(".pyc"),
+  )).toBe(false);
   expect(await read(`${prefix}SKILL.md`)).toContain("license: Personal use");
   const [unix, windows] = await Promise.all([read("packaging/build-unix.sh"), read("packaging/build-portable.ps1")]);
   expect(unix).toContain('cp "$SKILL_SOURCE/scripts/"*.py "$SKILL_TARGET/scripts/"');

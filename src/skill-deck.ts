@@ -4,8 +4,8 @@ import { access, copyFile, mkdir, mkdtemp, open, readFile, readdir, rm, stat, wr
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { load } from "cheerio";
 import { discoverChangelog, prepareChangelog, type ArticleSelection } from "./collector.js";
+import { parseHtml } from "./html-dom.js";
 import { writeConsoleMessage } from "./console-output.js";
 import { fingerprint, sourceFingerprint } from "./content-store.js";
 import { resolveModelId, withTimeout, type EnrichmentCopilotClient, type EnrichmentCopilotSession } from "./enricher.js";
@@ -237,11 +237,11 @@ function skillSessionConfig(model: string): Parameters<EnrichmentCopilotClient["
 }
 
 function imageCandidates(post: ChangelogPost): string[] {
-  const $ = load(post.html);
+  const document = parseHtml(post.html);
   const candidates: string[] = [];
-  $("img, source").each((_, element) => {
-    const node = $(element);
-    const value = node.attr("src") || node.attr("data-src") || node.attr("srcset")?.split(",")[0]?.trim().split(/\s+/)[0];
+  document.querySelectorAll("img, source").forEach((node) => {
+    const value = node.getAttribute("src") || node.getAttribute("data-src") ||
+      node.getAttribute("srcset")?.split(",")[0]?.trim().split(/\s+/)[0];
     if (value) candidates.push(value);
   });
   candidates.push(...post.imageUrls);

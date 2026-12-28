@@ -1,15 +1,15 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { load } from "cheerio";
 import { expect, test, vi } from "vitest";
+import { parseHtml } from "./html-dom.js";
 
 const html = await readFile(resolve("docs", "index.html"), "utf8");
 const script = await readFile(resolve("docs", "assets", "docs.js"), "utf8");
 
 function browser(hash = "", mobile = false) {
-  const $ = load(html);
-  type Element = ReturnType<typeof $>[number];
+  const sourceDocument = parseHtml(html);
+  type HtmlElement = Element;
   type Handler = (event: {
     target: DomElement;
     button: number;
@@ -17,8 +17,8 @@ function browser(hash = "", mobile = false) {
     ctrlKey?: boolean;
     preventDefault(): void;
   }) => void;
-  const nodes = new Map<Element, DomElement>();
-  const wrap = (node: Element): DomElement => {
+  const nodes = new Map<HtmlElement, DomElement>();
+  const wrap = (node: HtmlElement): DomElement => {
     let result = nodes.get(node);
     if (!result) {
       result = new DomElement(node);
@@ -42,12 +42,12 @@ function browser(hash = "", mobile = false) {
     handlers = new Map<string, Handler[]>();
     value = "";
     dataset: Record<string, string> = {};
-    constructor(readonly node: Element) {}
-    get id() { return $(this.node).attr("id") ?? ""; }
-    get hash() { return $(this.node).attr("href") ?? ""; }
-    get target() { return $(this.node).attr("target"); }
-    get textContent() { return $(this.node).text(); }
-    set textContent(value: string) { $(this.node).text(value); }
+    constructor(readonly node: HtmlElement) {}
+    get id() { return this.node.getAttribute("id") ?? ""; }
+    get hash() { return this.node.getAttribute("href") ?? ""; }
+    get target() { return this.node.getAttribute("target") ?? undefined; }
+    get textContent() { return this.node.textContent ?? ""; }
+    set textContent(value: string) { this.node.textContent = value; }
     get hidden() { return this.hasAttribute("hidden"); }
     set hidden(value: boolean) {
       if (value) this.setAttribute("hidden", "");
@@ -59,36 +59,39 @@ function browser(hash = "", mobile = false) {
       else this.removeAttribute("open");
     }
     set tabIndex(value: number) { this.setAttribute("tabindex", String(value)); }
-    getAttribute(name: string) { return $(this.node).attr(name); }
-    setAttribute(name: string, value: string) { $(this.node).attr(name, value); }
-    removeAttribute(name: string) { $(this.node).removeAttr(name); }
-    hasAttribute(name: string) { return $(this.node).attr(name) !== undefined; }
+    getAttribute(name: string) { return this.node.getAttribute(name) ?? undefined; }
+    setAttribute(name: string, value: string) { this.node.setAttribute(name, value); }
+    removeAttribute(name: string) { this.node.removeAttribute(name); }
+    hasAttribute(name: string) { return this.node.hasAttribute(name); }
     closest(selector: string) {
-      const result = $(this.node).closest(selector).get(0);
+      const result = this.node.closest(selector);
       return result ? wrap(result) : null;
     }
-    querySelectorAll(selector: string) { return $(this.node).find(selector).toArray().map(wrap); }
+    querySelectorAll(selector: string) { return Array.from(this.node.querySelectorAll(selector), wrap); }
     querySelector(selector: string) { return this.querySelectorAll(selector)[0] ?? null; }
     addEventListener(name: string, handler: Handler) {
       this.handlers.set(name, [...this.handlers.get(name) ?? [], handler]);
     }
     focus() { activeElement = this; }
     scrollIntoView() { scroll(this.id); }
-    append(child: DomElement) { $(this.node).append(child.node); }
-    replaceChildren() { $(this.node).empty(); }
+    append(child: DomElement) { this.node.append(child.node); }
+    replaceChildren() { this.node.replaceChildren(); }
     set href(value: string) { this.setAttribute("href", value); }
     click() { click(this); }
   }
   const document = {
     title: "",
-    documentElement: wrap($("html")[0]),
+    documentElement: wrap(sourceDocument.documentElement),
     querySelector: (selector: string) => {
-      const node = $(selector).get(0);
+      const node = sourceDocument.querySelector(selector);
       return node ? wrap(node) : null;
     },
-    querySelectorAll: (selector: string) => $(selector).toArray().map(wrap),
-    getElementById: (id: string) => document.querySelectorAll("[id]").find((node) => node.id === id) ?? null,
-    createElement: (tag: string) => wrap($(`<${tag}>`)[0]),
+    querySelectorAll: (selector: string) => Array.from(sourceDocument.querySelectorAll(selector), wrap),
+    getElementById: (id: string) => {
+      const node = sourceDocument.getElementById(id);
+      return node ? wrap(node) : null;
+    },
+    createElement: (tag: string) => wrap(sourceDocument.createElement(tag)),
     addEventListener: (name: string, handler: Handler) => {
       listeners.set(name, [...listeners.get(name) ?? [], handler]);
     },

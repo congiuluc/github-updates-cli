@@ -332,8 +332,9 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
       const notes = await Promise.all(Object.keys(archive.files)
         .filter((name) => /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(name))
         .map((name) => archive.file(name)!.async("string")));
+      const articleUrl = "https://github.blog/changelog/2026-08-20-update";
       expect(notes.filter((xml) => xml.includes("Articolo:") &&
-        xml.includes("https://github.blog/changelog/2026-08-20-update"))).toHaveLength(2);
+        [...xml.matchAll(/https:\/\/[^\s<"]+/g)].some(([url]) => new URL(url).href === articleUrl))).toHaveLength(2);
       const report = JSON.parse(await readFile(join(output, qa!, "ui_report.json"), "utf8"));
       expect(report.errors).toEqual([]);
       expect(report.info.sheets ?? []).toEqual([]);

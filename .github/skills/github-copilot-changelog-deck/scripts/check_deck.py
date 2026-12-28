@@ -40,7 +40,6 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageStat
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
-from pptx.util import Emu
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -82,8 +81,8 @@ def contrast(a, b):
 def solid(fill):
     try:
         if fill.type == 1: return str(fill.fore_color.rgb)
-    except Exception:
-        pass
+    except (AttributeError, TypeError, ValueError):
+        return None
     return None
 
 
@@ -201,7 +200,6 @@ def check_static(prs, rep, news):
                 d = br[0].text_frame.text.strip(); m = re.search(r"/(\d{4}-\d{2}-\d{2})-", nt0)
                 if m and m.group(1) != d: rep.err(k, "date", f"data {d} diversa da quella del post {m.group(1)}")
         tsh = text_shapes(s)
-        body_en = 0
         for i, sh in tsh:
             tf = sh.text_frame
             r = rect(sh)
@@ -484,7 +482,7 @@ def write_md(rep, path):
         L += [f"- slide {e['slide'] or '—'} · {e['check']} · {e['msg']}" for e in items] or ["- nessuno"]
         L += [""]
     if rep.info.get("sheets"): L += ["## Fogli di anteprima", ""] + [f"- {s}" for s in rep.info["sheets"]]
-    open(path, "w", encoding="utf-8").write("\n".join(L) + "\n")
+    Path(path).write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
 def main():
@@ -495,12 +493,14 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     prs = Presentation(a.deck); rep = Report()
-    news = json.load(open(a.news, encoding="utf-8")) if a.news else None
+    news = json.loads(Path(a.news).read_text(encoding="utf-8")) if a.news else None
     check_static(prs, rep, news)
     check_images(news, a.images, a.raw, rep)
     if a.render: check_render(prs, a.deck, a.out, a.soffice, rep, a.reuse_pdf)
-    json.dump(dict(errors=rep.errors, warnings=rep.warnings, info=rep.info),
-              open(os.path.join(a.out, "ui_report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    Path(os.path.join(a.out, "ui_report.json")).write_text(
+        json.dumps(dict(errors=rep.errors, warnings=rep.warnings, info=rep.info), ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
     write_md(rep, os.path.join(a.out, "ui_report.md"))
     print(json.dumps(dict(errors=len(rep.errors), warnings=len(rep.warnings),
                           by_check=dict(Counter(e["check"] for e in rep.errors)),

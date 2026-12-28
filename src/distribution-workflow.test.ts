@@ -56,7 +56,10 @@ test.each([
   const appendFileSync = vi.fn();
   const run = () => runInNewContext(scripts[0], {
     stableVersion, assetNames, execFileSync, appendFileSync, mkdirSync: vi.fn(),
-    process: { env: { RELEASE_TAG: "v0.0.3", EXPECTED_COMMIT: expectedCommit, GITHUB_REPOSITORY: "owner/repo", GITHUB_OUTPUT: "out" } },
+    process: { env: {
+      RELEASE_TAG: "v0.0.3", EXPECTED_COMMIT: expectedCommit, DEFAULT_BRANCH: "main",
+      GITHUB_REPOSITORY: "owner/repo", GITHUB_OUTPUT: "out",
+    } },
   });
   if (succeeds) {
     run();

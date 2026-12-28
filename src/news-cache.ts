@@ -1,5 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -65,15 +65,14 @@ async function readFreshEntry(
 }
 
 async function writeEntry(path: string, entry: CachedNews): Promise<void> {
-  await mkdir(dirname(path), { recursive: true });
-  const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
-  await writeFile(temporaryPath, JSON.stringify(entry), "utf8");
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  const temporaryDirectory = await mkdtemp(join(dirname(path), ".news-cache-"));
   try {
-    await rm(path, { force: true });
+    const temporaryPath = join(temporaryDirectory, "entry.json");
+    await writeFile(temporaryPath, JSON.stringify(entry), { encoding: "utf8", flag: "wx", mode: 0o600 });
     await rename(temporaryPath, path);
-  } catch (error) {
-    await rm(temporaryPath, { force: true });
-    throw error;
+  } finally {
+    await rm(temporaryDirectory, { recursive: true, force: true });
   }
 }
 

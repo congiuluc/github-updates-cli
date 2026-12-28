@@ -12,7 +12,13 @@ class GitHubError extends Error {
 }
 
 async function github(token, route, method = "GET", body, fetchImpl = fetch) {
-  const response = await fetchImpl(`https://api.github.com/${route}`, {
+  if (typeof route !== "string" || route.startsWith("/") || route.includes("\\") ||
+    route.split("/").some((part) => part === "." || part === "..")) {
+    throw new Error("GitHub API routes must be relative paths.");
+  }
+  const url = new URL(route, "https://api.github.com/");
+  if (url.origin !== "https://api.github.com") throw new Error("GitHub API requests must use the GitHub API origin.");
+  const response = await fetchImpl(url, {
     method,
     headers: {
       Accept: "application/vnd.github+json",

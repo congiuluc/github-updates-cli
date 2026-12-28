@@ -28,6 +28,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+function isGitHubApiUrl(input: string | URL | Request): boolean {
+  return new URL(String(input)).hostname === "api.github.com";
+}
+
 const newerRelease = () => new Response(JSON.stringify({
   tag_name: "v1.1.0",
   html_url: "https://github.com/congiuluc/github-updates-cli/releases/tag/v1.1.0",
@@ -167,7 +171,7 @@ test.each(["spawn", "error"])("waits for the update helper's %s event before rep
   let settled = false;
   const update = updateCli("1.0.0", {
     environment: { platform: "win32", arch: "x64", execPath: "C:\\portable\\runtime\\node.exe" },
-    fetchImpl: async (url) => String(url).includes("api.github.com")
+    fetchImpl: async (url) => isGitHubApiUrl(url)
       ? new Response(JSON.stringify({ tag_name: "v1.1.0", assets: [
         { name, browser_download_url: "https://example.com/app.zip" },
         { name: "SHA256SUMS", browser_download_url: "https://example.com/SHA256SUMS" },
@@ -229,7 +233,7 @@ test.each([3000, undefined])("times out stalled asset bodies and cleans staging 
   vi.mocked(mkdtemp).mockResolvedValue(`${process.cwd()}\\.updater-test`);
   const signals: AbortSignal[] = [];
   const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
-    if (String(url).includes("api.github.com")) {
+    if (isGitHubApiUrl(url)) {
       return new Response(JSON.stringify({
         tag_name: "v1.1.0",
         assets: [
@@ -346,7 +350,7 @@ test("failed downloads drain peer writes before staging cleanup", async () => {
   const update = updateCli("1.0.0", {
     environment: { platform: "linux", arch: "x64", execPath: "/opt/copilot-changelog/runtime/node" },
     fetchImpl: async (url) => {
-      if (String(url).includes("api.github.com")) {
+      if (isGitHubApiUrl(url)) {
         return Response.json({ tag_name: "v1.1.0", assets: [
           { name: "copilot-changelog_1.1.0_amd64.deb", browser_download_url: "https://example.com/app.deb" },
           { name: "SHA256SUMS", browser_download_url: "https://example.com/sums" },
