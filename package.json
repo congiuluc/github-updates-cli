@@ -49,7 +49,7 @@
     "pptxgenjs"
   ],
   "dependencies": {
-    "@github/copilot": "1.0.80",
+    "@github/copilot": "1.0.129",
     "@github/copilot-sdk": "^1.0.34",
     "commander": "^15.0.0",
     "fast-xml-parser": "^5.12.1",
