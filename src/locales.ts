@@ -89,6 +89,9 @@ function topicStrings(value: unknown, name: string, notes = false): Record<Topic
         topic === "Governance" ? legacy["Enterprise Admins"] : notes ? legacy.Announcements : topic,
     ])) as Record<Topic, string>;
   }
+  if (isRecord(value) && !("Copilot App" in value) && typeof value["Other updates"] === "string") {
+    return strings({ ...value, "Copilot App": notes ? value["Other updates"] : "Copilot App" }, topics, name);
+  }
   return strings(value, topics, name);
 }
 

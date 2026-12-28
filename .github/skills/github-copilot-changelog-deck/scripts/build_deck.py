@@ -32,6 +32,7 @@ Rules enforced here (not left to the model):
 """
 import argparse, datetime as dt, io, json, os, re, sys
 from collections import Counter
+from pathlib import Path
 from PIL import Image, ImageFont
 from pptx import Presentation
 from pptx.util import Emu, Pt
@@ -339,6 +340,8 @@ def set_link_colors(prs, link="C9B6FF", followed="B8B1D6"):
 # ---------------------------------------------------------------- data
 def topic(n):
     # Legacy "cloud" did not imply a required GitHub repository.
+    if n.get("category") != "github-cloud" and re.search(r"\b(?:github )?copilot app\b", n.get("title", ""), re.I):
+        return "app"
     return "general" if n.get("category") == "cloud" else n.get("category")
 
 
@@ -596,17 +599,34 @@ def main():
 
     asset = lambda f: os.path.join(args.assets, f)
     groups = []
+    model_news, model_retirements = {}, {}
+    for n in sorted(allnews, key=lambda n: (n["date"], str(n["id"])), reverse=True):
+        for row in n.get("model_announcements", []):
+            model_news.setdefault(row[0].casefold(), (row, n))
+        retirement_rows = n.get("model_retirements")
+        if retirement_rows is None and topic(n) == "modelli" and n["section"] == "retired":
+            retirement_rows = n.get("migrations", [])
+        for row in retirement_rows or []:
+            model_retirements.setdefault(row[0].casefold(), (row, n))
+    summaries = {
+        "announcements": list(model_news.values()),
+        "retirements": list(model_retirements.values()),
+    }
     # --- plan slides first so index rows can link to covers
     S_cover, S_over, S_agenda = new(), new(), new()
     groups.append(("Introduzione", [S_cover, S_over, S_agenda]))
     plan = {}
     for key, *_ in sections:
         div = new(); L = items[key]
+        summary_slides = {}
+        if key == "modelli":
+            for kind, entries in summaries.items():
+                summary_slides[kind] = [new() for _ in range((len(entries) + 3) // 4)]
         chunks = [L[i:i + 7] for i in range(0, len(L), 7)]
         idx = [new() for _ in chunks]
         pairs = [(new(), new()) for _ in L]
-        plan[key] = (div, chunks, idx, pairs)
-        groups.append((SM[key][1], [div] + idx + [x for p in pairs for x in p]))
+        plan[key] = (div, chunks, idx, pairs, summary_slides)
+        groups.append((SM[key][1], [div] + [s for group in summary_slides.values() for s in group] + idx + [x for p in pairs for x in p]))
     seen = {}
     for n in sorted(allnews, key=lambda n: (n["date"], str(n["id"])), reverse=True):
         if n["section"] == "retired":
@@ -694,7 +714,7 @@ def main():
     for j, (key, name, col, tint, sub, _) in enumerate(sections):
         xx = M + (j // 6) * (width + 160000)
         yy = 1500000 + (j % 6) * 770000
-        div, chunks, idx, pairs = plan[key]
+        div, chunks, idx, pairs, _ = plan[key]
         last = pairs[-1][1]
         box(s, xx, yy, width, 720000, CARD, line=BORDER, shadow=True)
         pill(s, xx + 120000, yy + 140000, 750000, str(cnt[key]), col, tint, size=16, h=440000)
@@ -709,7 +729,7 @@ def main():
     imgdir = os.path.join(work)
     # --- sections
     for nsec, (key, name, col, tint, sub, icon) in enumerate(sections, 1):
-        div, chunks, idx, pairs = plan[key]; L = items[key]
+        div, chunks, idx, pairs, summary_slides = plan[key]; L = items[key]
         s = div
         text(s, M, 1150000, 6000000, 400000, f"SEZIONE {nsec} DI {len(sections)}", size=13, color=MUTED, bold=True, ls=2, autofit=False)
         text(s, M, 1600000, 5000000, 2150000, str(len(L)), size=130, bold=True, color=col, autofit=False)
@@ -721,6 +741,24 @@ def main():
         ic = asset(f"ic-{icon}.png")
         if os.path.exists(ic): picture(s, ic, 7900000, 1850000, 3000000, 3000000, mode="contain", alt=f"Icona della sezione {name}")
         notes(s, f"Sezione {name}: {len(L)} news, dal {dl(L[-1]['date'])} al {dl(L[0]['date'])}, in ordine dalla più recente.")
+        for kind, slides in summary_slides.items():
+            entries = summaries[kind]
+            for page, s in enumerate(slides):
+                part = entries[page * 4:(page + 1) * 4]
+                heading = "Nuovi modelli" if kind == "announcements" else "Modelli dismessi e sostituti"
+                headings = ["MODELLO", "COMPETENZE", "QUANDO USARLO"] if kind == "announcements" else ["MODELLO", "DATA", "SOSTITUTO ED ECCEZIONI"]
+                eyebrow(s, f"MODELLI · {page + 1}/{len(slides)}", col)
+                text(s, M, 700000, CW, 650000, heading, size=26, bold=True)
+                columns = [(0, 3000000), (3000000, 3600000), (6600000, CW - 6600000)]
+                for j, caption in enumerate(headings):
+                    label(s, M + columns[j][0] + 100000, 1450000, columns[j][1] - 200000, caption)
+                for ri, (row, _) in enumerate(part):
+                    yy = 1900000 + ri * 1050000
+                    box(s, M, yy, CW, 980000, CARD, line=BORDER)
+                    for j, value in enumerate(row):
+                        text(s, M + columns[j][0] + 100000, yy + 40000, columns[j][1] - 200000, 900000,
+                             value, size=14, bold=j == 0, color=col if j == 0 else INK2)
+                notes(s, "Riepilogo dei modelli, ricavato dagli annunci seguenti.\n" + "\n".join(nnotes(n, None) for _, n in part))
         # index
         for ci, (ch, s) in enumerate(zip(chunks, idx)):
             eyebrow(s, f"{name.upper()} · INDICE {ci + 1}/{len(chunks)}", col)

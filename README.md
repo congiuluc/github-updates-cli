@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | Collect the Copilot changelog, optional RSS/Atom feeds and AI & ML articles; preview and filter before spending. | Both decks group updates by topic, newest first. **Cloud · GitHub repos** is reserved for cloud-only features requiring a GitHub-hosted repository. | Reuse accepted content, cap credits, and resume or schedule incremental briefings. |
 
-Copilot's first prompt separates the topic from the detail layout and includes the validator's exact word/character limits, plus a final compliance checklist. Retries remain a safety net, not a guarantee: rejected content receives error feedback rather than mechanical trimming. If final review fails, the CLI warns, skips the article and continues. Timeouts are not retried on a potentially busy session.
+Copilot's first prompt separates the topic from the detail layout and includes the validator's exact word/character limits, plus a final compliance checklist. Model sections begin with source-backed model and retirement summaries, paginated when needed; older saved content may need regeneration for per-model mappings. Copilot App has its own topic; GitHub-hosted coding-agent and review workflows requiring a GitHub repository belong in the cloud topic. Retries remain a safety net, not a guarantee: rejected content receives error feedback rather than mechanical trimming. If final review fails, the CLI warns, skips the article and continues. Timeouts are not retried on a potentially busy session.
 
 ## Get started
 

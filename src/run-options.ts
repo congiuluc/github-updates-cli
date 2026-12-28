@@ -41,7 +41,7 @@ export interface CliOptions extends ProfileOptions {
 }
 
 /** Bump only when accepted content becomes incompatible; not for refactors or layout-only edits. */
-export const contentVersion = 6;
+export const contentVersion = 7;
 
 export function parseLanguage(value: string, optionName: string): SupportedLanguage {
   return normalizeLocale(value, optionName);

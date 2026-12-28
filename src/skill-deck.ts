@@ -324,11 +324,16 @@ function qualityIssues(value: unknown): QualityIssue[] {
 
 function articleForSlide(records: SkillNewsRecord[], slide: number): SkillNewsRecord | undefined {
   let cursor = 4;
+  const announcements = new Set(records.flatMap((record) => (record.model_announcements ?? []).map((row) => row[0].toLowerCase())));
+  const retirements = new Set(records.flatMap((record) =>
+    (record.model_retirements ?? (record.category === "modelli" && record.section === "retired" ? record.migrations : undefined) ?? [])
+      .map((row) => row[0].toLowerCase())));
   for (const topic of skillTopics) {
     const group = records.filter((record) => record.category === topic).sort((a, b) =>
       b.date.localeCompare(a.date) || (String(a.id) < String(b.id) ? 1 : String(a.id) > String(b.id) ? -1 : 0));
     if (!group.length) continue;
     cursor += 1 + Math.ceil(group.length / 7);
+    if (topic === "modelli") cursor += Math.ceil(announcements.size / 4) + Math.ceil(retirements.size / 4);
     for (const record of group) {
       if (slide === cursor || slide === cursor + 1) return record;
       cursor += 2;

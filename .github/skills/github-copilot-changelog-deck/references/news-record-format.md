@@ -14,7 +14,9 @@ records with an unknown `section` — the dropped list is in its JSON summary.
 | `type` | `Release` · `Improvement` · `Retired` as labelled on the changelog |
 | `section` | `modelli` · `release` · `improvement` · `governance` · `ide` · `retired` (rules below) |
 | `url` | verified post URL `https://github.blog/changelog/YYYY-MM-DD-<slug>/`, or `null` — never invented |
-| `category` | Presentation topic, in deck order: `modelli` · `ide` · `cli` · `agenti` · `code-review` · `automazioni` · `governance` · `metriche` · `sicurezza` · `general` · `github-cloud` |
+| `category` | Presentation topic, in deck order: `modelli` · `ide` · `app` · `cli` · `agenti` · `code-review` · `automazioni` · `governance` · `metriche` · `sicurezza` · `general` · `github-cloud` |
+| `model_announcements` | optional rows `[model, capabilities, when to use]`, one per newly announced model; use `Non indicato` for unstated details |
+| `model_retirements` | optional rows `[model, retirement date, replacement and exceptions]`, one per retired model; use `Non indicato` when absent |
 | `status` | `GA` · `PUBLIC PREVIEW` · `PRIVATE PREVIEW` · `DISMESSO` · `DISPONIBILE` · `NON INDICATO` (when the source does not establish a status) |
 | `hero_value` | key number or word, ≤ 9 chars (`8`, `71,2%`, `14/12`, `GA`, `2×`); prefer a real number from the post |
 | `hero_label` | what `hero_value` means, ≤ 8 words / 48 chars |
@@ -31,6 +33,8 @@ records with an unknown `section` — the dropped list is in its JSON summary.
 
 ## Topic and layout rules
 Choose `category` by subject across releases, improvements and retirements. Use `github-cloud` only when the feature runs exclusively in the cloud **and** requires a GitHub-hosted repository, e.g. assigning a GitHub issue to a cloud agent. A cloud model, a generic repository mention, optional GitHub integration or a workflow also supporting local repositories or other hosts does not qualify. If uncertain, use the ordinary topic; `general` is for cross-cutting updates. The renderer treats legacy `cloud` records as `general` until reviewed.
+
+Use `app` for GitHub Copilot App rather than `ide`. Use `agenti` only when agents or their workflows are the primary subject; a passing mention is not enough. Put GitHub-hosted coding agent and pull-request code review in `github-cloud` when their described workflow requires a GitHub repository. Local and multi-host workflows stay in their ordinary topic.
 
 Independently choose `section` for the detail layout (first match wins; source type Retired always uses `retired`):
 1. **modelli** — new or updated AI models, model availability in new plans/surfaces/clients, model routing (Fusion, HydraFusion, auto model selection), benchmarks/evaluations of models — whatever the changelog type (Release or Improvement).

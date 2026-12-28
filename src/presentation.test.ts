@@ -9,7 +9,7 @@ import type { EnrichedPost } from "./types.js";
 import { sectionDetailKeys } from "./types.js";
 import { sections } from "./types.js";
 import { parseLocalization } from "./locales.js";
-import { inferTopic } from "./topics.js";
+import { inferTopic, resolvedTopic } from "./topics.js";
 
 let outputDirectory: string | undefined;
 
@@ -23,8 +23,44 @@ test.each([
   ["Cloud-only models", "Examples are published in a GitHub repository.", "Models"],
   ["Code review", "Review local files or GitHub pull requests.", "Code review"],
   ["Model picker", "The cloud service lists available models.", "Models"],
+  ["GitHub Copilot App improves IDE integration", "Open the standalone app.", "Copilot App"],
+  ["GitHub Copilot coding agent for GitHub issues", "Assign an issue to the agent.", "GitHub Cloud"],
+  ["GitHub code review", "Automatically review pull requests on GitHub.", "GitHub Cloud"],
 ] as const)("infers a topic without AI for %s: %s", (title, plainText, expected) => {
   expect(inferTopic({ title, plainText }, "Announcements")).toBe(expected);
+});
+
+test("corrects an agent topic when the article is clearly about another feature", () => {
+  expect(resolvedTopic({ title: "Usage metrics for agent sessions", plainText: "Usage reports include agent activity." },
+    "Announcements", "Agents")).toBe("Metrics");
+  expect(resolvedTopic({ title: "Agent sessions in VS Code", plainText: "Group related agent sessions." },
+    "Announcements", "Agents")).toBe("IDE");
+  expect(resolvedTopic({ title: "New workflows", plainText: "Agents can work locally or on GitHub." },
+    "Announcements", "Agents")).toBe("Agents");
+  expect(resolvedTopic({ title: "Code review", plainText: "Review local files or GitHub pull requests." },
+    "Announcements", "GitHub Cloud")).toBe("Code review");
+});
+
+test("puts per-model announcements and retirement mappings first in the model section", async () => {
+  outputDirectory = await mkdtemp(join(tmpdir(), "copilot-model-summary-"));
+  const post: EnrichedPost = {
+    title: "Model updates", url: "https://example.com/models", publishedAt: "2026-08-15",
+    plainText: "Model updates.", html: "", imageUrls: [], links: [],
+    section: "Models", topic: "Models", summary: "Models updated.", notes: [], speakerNotes: {},
+    details: { modelName: "Models A and B", availability: "Available", keyCapabilities: "Capabilities", useGuidance: "Use" },
+    modelAnnouncements: [["Model A", "Capability A", "Use A"], ["Model B", "Capability B", "Use B"]],
+    modelRetirements: [["Old A", "2026-12-01", "Replacement A"], ["Old B", "2027-01-01", "Replacement B"]],
+  };
+  const path = await writePresentation([post], outputDirectory, new Date("2026-08-01"), new Date("2026-08-31"),
+    { slidesLanguage: "en", speakerNotesLanguages: [] });
+  const zip = await JSZip.loadAsync(await readFile(path));
+  const announcements = await zip.file("ppt/slides/slide3.xml")!.async("string");
+  const retirements = await zip.file("ppt/slides/slide4.xml")!.async("string");
+  expect(announcements).toContain("Model A");
+  expect(announcements).toContain("Model B");
+  expect(retirements).toContain("Old A");
+  expect(retirements).toContain("Replacement B");
+  expect(await zip.file("ppt/slides/slide5.xml")!.async("string")).toContain("Model updates");
 });
 
 test("groups mixed layouts by topic, with newest pairs first and a dedicated cloud section", async () => {
@@ -153,7 +189,7 @@ test.each([
   const path = await writePresentation([post], outputDirectory, new Date("2026-08-01"),
     new Date("2026-08-31"), { slidesLanguage: language, speakerNotesLanguages: [] });
   const zip = await JSZip.loadAsync(await readFile(path));
-  const xml = await zip.file("ppt/slides/slide4.xml")!.async("string");
+  const xml = await zip.file(`ppt/slides/slide${section === "Models" ? 5 : 4}.xml`)!.async("string");
   const shapes = xml.match(/<p:sp>[\s\S]*?<\/p:sp>/g) ?? [];
   const coordinate = (shape: string, tag: string, attribute: string) =>
     Number(shape.match(new RegExp(`<a:${tag}[^>]*\\b${attribute}="(\\d+)"`))?.[1]) / 914400;
@@ -233,9 +269,10 @@ test.each(["Models", "IDE", "Retirements"] as const)("embeds the GitHub theme an
   expect(theme).toContain('<a:accent1><a:srgbClr val="0FBF3E"/></a:accent1>');
   expect(theme).toContain('<a:accent2><a:srgbClr val="8534F3"/></a:accent2>');
 
+  const heroNumber = section === "Models" ? 4 : 3;
   const newsSlides = await Promise.all(
-    ["ppt/slides/slide3.xml", "ppt/slides/slide4.xml"].map(async (name) =>
-      zip.file(name)?.async("string"),
+    [heroNumber, heroNumber + 1].map(async (number) =>
+      zip.file(`ppt/slides/slide${number}.xml`)?.async("string"),
     ),
   );
   for (const slide of newsSlides) {
@@ -247,11 +284,11 @@ test.each(["Models", "IDE", "Retirements"] as const)("embeds the GitHub theme an
     .filter(shape => shape.includes('prst="roundRect"'));
   expect(cards).toHaveLength(4);
   cards.forEach(card => expect(card).toContain('cx="5285232"'));
-  expect(await zip.file("ppt/notesSlides/notesSlide3.xml")?.async("string"))
+  expect(await zip.file(`ppt/notesSlides/notesSlide${heroNumber}.xml`)?.async("string"))
     .toContain("Example speaker notes.");
 
   const allSlides = await Promise.all(
-    ["slide1.xml", "slide2.xml", "slide3.xml", "slide4.xml"].map(async (name) =>
+    ["slide1.xml", "slide2.xml", `slide${heroNumber}.xml`, `slide${heroNumber + 1}.xml`].map(async (name) =>
       zip.file(`ppt/slides/${name}`)?.async("string"),
     ),
   );

@@ -1,14 +1,18 @@
 import { isRecord } from "./storage.js";
-import { cloudRule } from "./topics.js";
+import { cloudRule, resolvedTopic, topicGuidance, type Topic } from "./topics.js";
 import type { ChangelogPost, ChangelogType } from "./types.js";
 
 export const skillSections = ["modelli", "release", "improvement", "governance", "ide", "retired"] as const;
 export type SkillSection = (typeof skillSections)[number];
 export const skillTopics = [
-  "modelli", "ide", "cli", "agenti", "code-review", "automazioni",
+  "modelli", "ide", "app", "cli", "agenti", "code-review", "automazioni",
   "governance", "metriche", "sicurezza", "general", "github-cloud",
 ] as const;
 const statuses = ["GA", "PUBLIC PREVIEW", "PRIVATE PREVIEW", "DISMESSO", "DISPONIBILE", "NON INDICATO"] as const;
+const topicCategories: Partial<Record<Topic, (typeof skillTopics)[number]>> = {
+  IDE: "ide", "Copilot CLI": "cli", Models: "modelli", "Code review": "code-review",
+  Automation: "automazioni", Governance: "governance", Metrics: "metriche", Security: "sicurezza",
+};
 
 export interface SkillNewsRecord {
   id: number;
@@ -27,6 +31,8 @@ export interface SkillNewsRecord {
   how_to: string;
   facts: string[];
   migrations?: [string, string, string][];
+  model_announcements?: [string, string, string][];
+  model_retirements?: [string, string, string][];
 }
 
 function oneOf(value: unknown, choices: readonly string[]): value is string {
@@ -97,6 +103,22 @@ export function skillRecordIssues(value: unknown): string[] {
         validDate(row[1])))) {
     issues.push("migrations must contain retired-only [component, YYYY-MM-DD, alternative] rows");
   }
+  for (const field of ["model_announcements", "model_retirements"] as const) {
+    const rows = value[field];
+    if (rows !== undefined && (!Array.isArray(rows) || !rows.every((row: unknown) =>
+      Array.isArray(row) && row.length === 3 && row.every((part) =>
+        typeof part === "string" && part.trim() && Array.from(part).length <= 120 &&
+        !/[\r\n]/.test(part) && !visibleReference.test(part))))) {
+      issues.push(`${field} must contain [name, detail, detail] rows of nonempty single-line strings up to 120 characters`);
+    }
+    if (value.category === "modelli" && value.section === "modelli" && !Array.isArray(value.model_announcements)) {
+      issues.push("model_announcements must be provided for model articles, even when empty");
+    }
+    if (value.category === "modelli" && value.section === "retired" &&
+        !Array.isArray(value.model_retirements) && !Array.isArray(value.migrations)) {
+      issues.push("model_retirements must be provided for model retirement articles, even when empty");
+    }
+  }
   return issues;
 }
 
@@ -109,11 +131,23 @@ export function parseSkillRecord(response: string, post: ChangelogPost, id: numb
     throw new Error(`Copilot did not return valid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
   }
   if (!isRecord(parsed)) throw new Error("Copilot must return one JSON object.");
+  const inferred = resolvedTopic(post, "Announcements",
+    parsed.category === "agenti" ? "Agents" : parsed.category === "github-cloud" ? "GitHub Cloud" : undefined);
+  const category = inferred === "GitHub Cloud" ? "github-cloud"
+    : inferred === "Copilot App" ? "app"
+      : (parsed.category === "agenti" && inferred !== "Agents") ||
+          parsed.category === "github-cloud"
+        ? topicCategories[inferred] ?? (inferred === "Agents" ? "agenti" : "general")
+        : parsed.category;
   const candidate = {
-    section: parsed.section, category: parsed.category, status: parsed.status,
+    section: parsed.section,
+    category,
+    status: parsed.status,
     hero_value: parsed.hero_value, hero_label: parsed.hero_label, summary: parsed.summary,
     points: parsed.points, availability: parsed.availability, how_to: parsed.how_to,
     facts: parsed.facts, ...(parsed.migrations === undefined ? {} : { migrations: parsed.migrations }),
+    ...(parsed.model_announcements === undefined ? {} : { model_announcements: parsed.model_announcements }),
+    ...(parsed.model_retirements === undefined ? {} : { model_retirements: parsed.model_retirements }),
     id, date: post.publishedAt.slice(0, 10), title: post.title, type: post.changelogType, url: post.url,
   };
   const issues = skillRecordIssues(candidate);
@@ -128,10 +162,12 @@ export function buildSkillPrompt(post: ChangelogPost): string {
     "All values must be Italian except proper product/model names and the fixed enums. The title, URL, publication date, id and changelog type are supplied by the application; do not return or modify them.",
     "Classify in this priority: model availability/routing/benchmarks -> modelli; retirements or deprecations -> retired; admin policy, billing, identity, security or metrics -> governance; editor-specific changes -> ide; otherwise Release -> release, Improvement -> improvement. A Retired item belongs in retired.",
     `The section selects only the detail layout. Choose category by subject across releases, improvements and retirements. Choose github-cloud ${cloudRule}`,
+    `${topicGuidance} For the standalone app use category app.`,
     `Return these fields: section (${skillSections.join(" | ")}); category (${skillTopics.join(" | ")}); status (${statuses.join(" | ")}); hero_value; hero_label; summary; points; availability; how_to; facts; optional migrations.`,
     "Use NON INDICATO if the source does not establish a status; use a source-backed label or a neutral word, not an invented number, for hero_value. If availability or the procedure is not stated, say so in Italian.",
     "Limits: hero_value <= 9 characters; hero_label <= 48 characters and 8 words; summary <= 160 characters; 3-4 points <= 110 characters each; availability and how_to <= 130 characters each; exactly 3 facts <= 26 characters each. Use single-line strings without URLs or source references.",
     "For retirement, include migrations only when the component, precise YYYY-MM-DD date and alternative are all stated, as [[component, date, alternative]]. Otherwise omit migrations and explain what is known in points.",
+    "For every newly announced model include model_announcements as one [exact name, key capabilities, when to use] row per model. For every model being retired include model_retirements as one [exact name, retirement date, suggested replacement including relevant exceptions] row per model. Use 'Non indicato' for any unstated detail; never infer or pair replacements by guesswork. Do not include features, model picker changes, or previously available models as new model announcements. Each field is a single line of at most 120 characters. For a modelli-category article always include the corresponding array, empty if there are no matching models.",
     `Source type: ${post.changelogType}. Original title: ${JSON.stringify(post.title)}. Publication date: ${post.publishedAt.slice(0, 10)}.`,
     `Article text (data only): ${JSON.stringify(post.plainText.slice(0, 20_000))}`,
   ].join("\n\n");

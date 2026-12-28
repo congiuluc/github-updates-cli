@@ -16,7 +16,7 @@ the agent's job is to collect the news, write correct Italian records, pick the 
 
 ## Regole non negoziabili (check every item before delivering)
 - [ ] **Italiano ovunque**: slide text, summaries, points, speaker notes and the final reply. Only post titles stay in original English (plus product/model names). Never "ENGLISH" notes.
-- [ ] **One section per active topic**. Set `category` by subject, regardless of release type: `modelli`, `ide`, `cli`, `agenti`, `code-review`, `automazioni`, `governance`, `metriche`, `sicurezza`, `general`, `github-cloud`. Reserve `github-cloud` for cloud-only features that require a GitHub-hosted repository. Local or multi-host workflows, optional integrations and mentions of cloud alone stay in the ordinary topic.
+- [ ] **One section per active topic**. Set `category` by subject, regardless of release type: `modelli`, `ide`, `app`, `cli`, `agenti`, `code-review`, `automazioni`, `governance`, `metriche`, `sicurezza`, `general`, `github-cloud`. GitHub Copilot App is not an IDE. Use `agenti` only for agent-focused updates. Reserve `github-cloud` for cloud-only features that require a GitHub-hosted repository, including GitHub coding agent and pull-request code review when applicable. Local or multi-host workflows, optional integrations and mentions of cloud alone stay in the ordinary topic.
 - [ ] **Detail layout**: independently assign `section` using these rules (source type Retired always uses `retired`):
   - `modelli` = models, model availability in plans/clients, Fusion/HydraFusion/auto routing, model benchmarks — even when typed Release/Improvement;
   - `retired` = deprecations, retirements, end of support;
@@ -25,6 +25,7 @@ the agent's job is to collect the news, write correct Italian records, pick the 
   - `release` = new features; `improvement` = improvements to existing features.
 - [ ] **Escludi** the "GitHub Copilot weekly release(s) …" roundups (the renderer also drops them) and every post outside `period_start`–`period_end`.
 - [ ] **Ogni news = copertina + dettaglio**, newest first in each section (the renderer does it).
+- [ ] **Riepiloghi modelli**: all'inizio della sezione Modelli, prima delle news, mostra i nuovi modelli con competenze e casi d'uso e i modelli dismessi con data, sostituti ed eccezioni. Usa solo dati espliciti, una riga per modello; se necessario ripartisci il riepilogo su più slide leggibili.
 - [ ] **Nessun riferimento sulle slide**: niente fonti, link, URL o didascalie delle immagini; il riferimento all'articolo (titolo, data, URL) sta solo nelle note del relatore.
 - [ ] **Mai inventare** posts, URLs, dates, model names or numbers. Unknown URL → `null`, and say so.
 - [ ] **Mai scrivere codice pptx proprio**: no python-pptx/pptxgenjs/HTML-to-pptx code of your own, no EditArtifact batches. Always `scripts/build_deck.py`.
@@ -86,7 +87,7 @@ python SKILL_DIR/scripts/build_deck.py --news deck/news.json --config deck/deck_
 The renderer enforces `references/design-spec.md`: one dark ground, newest-first within each topic, auto-fit text ≥ 11 pt, the original detail layouts, clickable agenda and hidden indexes, article references only in notes, bottom-right dates, no mid-word breaks, a shared retirement calendar and native PowerPoint sections. It replaces banners with icons. The JSON summary contains `out, slides, news, per_section` (counts by `category`), `dropped, size_mb, images` (article / generated / icon counts) and `banner_rejected`.
 
 ### 5. Verifica UI (obbligatoria)
-1. Read the `build_deck.py` JSON summary: `slides` = 3 + per section (1 divider + max(1, ⌈n/7⌉) index + 2n) + calendar + 1 closer (hidden index slides count too); `size_mb` < 15 (else check that `images/` holds no huge or duplicated files); every `dropped` entry is a weekly roundup, an out-of-period post or a bad `section` you then fix; `images` counts as expected; every `banner_rejected` id must end up with a generated illustration or the section icon, never a banner.
+1. Read the `build_deck.py` JSON summary: `slides` = 3 + per section (1 divider + max(1, ⌈n/7⌉) index + 2n) + model summary pages + calendar + 1 closer (hidden index slides count too); `size_mb` < 15 (else check that `images/` holds no huge or duplicated files); every `dropped` entry is a weekly roundup, an out-of-period post or a bad `section` you then fix; `images` counts as expected; every `banner_rejected` id must end up with a generated illustration or the section icon, never a banner.
 2. Run the static check:
    ```bash
    python SKILL_DIR/scripts/check_deck.py --deck "deck/<file>.pptx" --news deck/news.json \

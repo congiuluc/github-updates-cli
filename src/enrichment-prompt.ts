@@ -2,7 +2,7 @@ import { audienceInstructions, type Audience, type RegenerationTarget } from "./
 import { builtinLanguage, localeName, localizationPrompt } from "./locales.js";
 import { detailContentLimits, slideContentLimits } from "./content-rules.js";
 import { explanatoryDetailKeys, sectionDetailKeys, type ChangelogPost, type Section, type SupportedLanguage } from "./types.js";
-import { cloudRule, topics } from "./topics.js";
+import { cloudRule, topicGuidance, topics } from "./topics.js";
 
 export interface EnrichmentPromptOptions {
   slidesLanguage: SupportedLanguage;
@@ -90,6 +90,7 @@ export function buildEnrichmentPrompt(
     audienceInstructions[options.audience ?? "standard"],
     `Required section: ${requiredSection}. Do not choose a different section.`,
     `Independently choose topic by subject, not release type or card layout: ${topics.join(" | ")}. Choose GitHub Cloud ${cloudRule}`,
+    topicGuidance,
     `Write summary, notes, and detail values in ${localeName(options.slidesLanguage)}.`,
     `Use the exact slide locale ${options.slidesLanguage}. Preserve its regional vocabulary and writing system.`,
     `Return strict JSON with section, topic, summary, notes, details, and speakerNotes. Example shape: ${JSON.stringify({
@@ -108,6 +109,9 @@ export function buildEnrichmentPrompt(
     "Before composing, identify the source-backed change, mechanism, practical effect, supported workflow, and essential constraints. Distribute those facts across matching cards; pair the named capability or change with how it works or what it changes for the user. Use the available word and character budget for facts, not adjectives. Do not pad short sources or invent missing instructions.",
     "Each card must add a distinct fact, not repeat the summary, title or another card. Feature/announcement should describe concrete changes rather than reuse the title. Replace generic productivity, collaboration or speed claims with supported mechanisms and actions. Move extra background into speakerNotes; keep prerequisites and caveats needed to act correctly on the slide.",
     `${requiredSection}: ${sectionGuidance[requiredSection]}`,
+    ...(["Models", "Retirements"].includes(requiredSection) ? [
+      `Also return ${requiredSection === "Models" ? "modelAnnouncements" : "modelRetirements"}: an array with one [exact model name, ${requiredSection === "Models" ? "key capabilities, when to use" : "retirement date, suggested replacement including relevant exceptions"}] row for each ${requiredSection === "Models" ? "newly announced" : "retired"} model. Each field must be a single line of at most 120 characters in ${localeName(options.slidesLanguage)}; use a localized "Not stated" where the source omits a detail. Return [] when there are no such models. Never guess replacement mappings.`,
+    ] : []),
     ...(keys.includes("availability") ? ["Availability means product status, eligibility, plans or supported surfaces, not the article publication date."] : []),
     ...capabilityGuidance(requiredSection, options.slidesLanguage),
     ...modelGuidance(requiredSection, options.slidesLanguage),

@@ -296,6 +296,8 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
         how_to: "Passa al modello alternativo.",
         facts: ["Modello precedente", "1 febbraio 2026", "Modello alternativo"],
         migrations: [["Modello precedente", "2026-02-01", "Modello alternativo"]],
+        model_announcements: [["Modello A", "Competenza A", "Uso A"], ["Modello B", "Competenza B", "Uso B"]],
+        model_retirements: [["Modello precedente", "2026-02-01", "Modello alternativo"]],
       })],
       [JSON.stringify({ ...generated, category: "github-cloud" })],
       [JSON.stringify({ ...generated, section: "release" })],
@@ -310,22 +312,24 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
       expect(qa).toBeDefined();
       const archive = await JSZip.loadAsync(await readFile(join(output, deck!)));
       const slides = Object.keys(archive.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
-      expect(slides).toHaveLength(19);
+      expect(slides).toHaveLength(21);
       const presentation = await archive.file("ppt/presentation.xml")!.async("string");
       expect([...presentation.matchAll(/<p14:section name="([^"]+)"/g)].map((match) => match[1]))
         .toEqual(["Introduzione", "Modelli", "Agenti", "Cloud · Repo GitHub", "Calendario", "Chiusura"]);
       const agendaLinks = await archive.file("ppt/slides/_rels/slide3.xml.rels")!.async("string");
-      for (const number of [5, 9, 15]) {
+      expect(await archive.file("ppt/slides/slide5.xml")!.async("string")).toContain("Modello B");
+      expect(await archive.file("ppt/slides/slide6.xml")!.async("string")).toContain("Modello alternativo");
+      for (const number of [7, 11, 17]) {
         expect(await archive.file(`ppt/slides/slide${number}.xml`)!.async("string")).toMatch(/show="0"/);
         expect(agendaLinks).toContain(`Target="slide${number}.xml"`);
       }
-      const cover = await archive.file("ppt/slides/slide10.xml")!.async("string");
-      const detail = await archive.file("ppt/slides/slide11.xml")!.async("string");
+      const cover = await archive.file("ppt/slides/slide12.xml")!.async("string");
+      const detail = await archive.file("ppt/slides/slide13.xml")!.async("string");
       expect(cover).toContain("2026-08-20");
       expect(detail).toContain("2026-08-20");
-      expect(await archive.file("ppt/slides/slide12.xml")!.async("string")).toContain("Agent launch");
-      expect(await archive.file("ppt/slides/slide16.xml")!.async("string")).toContain("Cloud agent for GitHub issues");
-      const calendar = await archive.file("ppt/slides/slide18.xml")!.async("string");
+      expect(await archive.file("ppt/slides/slide14.xml")!.async("string")).toContain("Agent launch");
+      expect(await archive.file("ppt/slides/slide18.xml")!.async("string")).toContain("Cloud agent for GitHub issues");
+      const calendar = await archive.file("ppt/slides/slide20.xml")!.async("string");
       expect(calendar).toContain("2026-02-01");
       expect(calendar).toContain("DISMESSO");
       expect(calendar).not.toContain("IN ARRIVO");

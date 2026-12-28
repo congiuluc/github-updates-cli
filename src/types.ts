@@ -68,6 +68,8 @@ export interface GeneratedContent {
   notes: string[];
   details: Partial<Record<SlideDetailKey, string>>;
   speakerNotes: Partial<Record<SupportedLanguage, string>>;
+  modelAnnouncements?: [string, string, string][];
+  modelRetirements?: [string, string, string][];
   evidence?: ClaimEvidence[];
   localization?: DeckLocalization;
 }
