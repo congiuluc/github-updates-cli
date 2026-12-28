@@ -1,6 +1,7 @@
 import type { CopilotClient } from "@github/copilot-sdk";
 import { load } from "cheerio";
 import { buildEnrichmentPrompt } from "./enrichment-prompt.js";
+import { isTopic } from "./topics.js";
 import { writeConsoleMessage, type MessageKind } from "./console-output.js";
 import { detailContentLimits, slideContentLimits, titleDetailKeys } from "./content-rules.js";
 import {
@@ -439,6 +440,9 @@ function parseGeneratedContent(
   if (!isSection(parsed.section)) {
     throw new Error(`Copilot returned an unsupported section: ${String(parsed.section)}`);
   }
+  if (parsed.topic !== undefined && !isTopic(parsed.topic)) {
+    throw new Error(`Copilot returned an unsupported topic: ${String(parsed.topic)}`);
+  }
   if (typeof parsed.summary !== "string" || !parsed.summary.trim()) {
     throw new Error("Copilot returned an empty summary.");
   }
@@ -462,6 +466,7 @@ function parseGeneratedContent(
   }
   return {
     section: parsed.section,
+    ...(parsed.topic ? { topic: parsed.topic } : {}),
     summary: parsed.summary.trim(),
     notes: parsed.notes.map((note) => note.trim()),
     details: Object.fromEntries(

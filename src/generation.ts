@@ -83,6 +83,7 @@ export function mergeRegeneratedContent(base: EnrichedPost, replacement: Generat
   const changes = (field: string) => selected.has(field) || (field.startsWith("notes.") && selected.has("notes"));
   return {
     section: base.section,
+    ...(base.topic ? { topic: base.topic } : {}),
     summary: selected.has("summary") ? replacement.summary : base.summary,
     notes: selected.has("notes") ? replacement.notes : base.notes,
     details: Object.fromEntries(sectionDetailKeys[base.section].map((key) => [

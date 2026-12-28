@@ -12,7 +12,7 @@ import { resolveModelId, withTimeout, type EnrichmentCopilotClient, type Enrichm
 import { outputFileStem } from "./output-naming.js";
 import { parseExecutionControls, rangeFromOptions } from "./run-options.js";
 import { withRunLock } from "./run-lock.js";
-import { buildSkillPrompt, parseSkillRecord, skillRecordIssues, skillSections, type SkillNewsRecord } from "./skill-content.js";
+import { buildSkillPrompt, parseSkillRecord, skillRecordIssues, skillSections, skillTopics, type SkillNewsRecord } from "./skill-content.js";
 import { isRecord, readJson, writeJson } from "./storage.js";
 import {
   addAiUsage, createUsageTracker, emptyAiUsage, formatAiUsage, isAiUsage, parseCreditLimit, type AiUsage,
@@ -103,7 +103,7 @@ async function preparePython(options: SkillDeckOptions, run: ProcessRunner): Pro
   const required = [
     ["SKILL.md"], ["references", "news-record-format.md"],
     ...["build_deck.py", "check_deck.py", "pick_images.py", "banner.py"].map((file) => ["scripts", file]),
-    ...["cover.jpg", "closer.jpg", ...skillSections.map((section) => `ic-${section}.png`)].map((file) => ["assets", file]),
+    ...["cover.jpg", "closer.jpg", "topics.it.json", ...skillSections.map((section) => `ic-${section}.png`)].map((file) => ["assets", file]),
   ];
   for (const parts of required) {
     const path = join(skillRoot, ...parts);
@@ -324,10 +324,11 @@ function qualityIssues(value: unknown): QualityIssue[] {
 
 function articleForSlide(records: SkillNewsRecord[], slide: number): SkillNewsRecord | undefined {
   let cursor = 4;
-  for (const section of skillSections) {
-    const group = records.filter((record) => record.section === section).sort((a, b) =>
+  for (const topic of skillTopics) {
+    const group = records.filter((record) => record.category === topic).sort((a, b) =>
       b.date.localeCompare(a.date) || (String(a.id) < String(b.id) ? 1 : String(a.id) > String(b.id) ? -1 : 0));
-    cursor += 1 + Math.max(1, Math.ceil(group.length / 7));
+    if (!group.length) continue;
+    cursor += 1 + Math.ceil(group.length / 7);
     for (const record of group) {
       if (slide === cursor || slide === cursor + 1) return record;
       cursor += 2;
@@ -443,7 +444,7 @@ export async function runSkillDeck(options: SkillDeckOptions, dependencies: Skil
         watched = usage.watch(session);
         let prompt = buildSkillPrompt(post);
         if (correction) prompt += `\n\nCorrect this previously accepted record for these QA problems: ${JSON.stringify(correction.issues)}.\n` +
-          `Record: ${JSON.stringify(correction.record)}. Preserve its section and source-backed facts; shorten only what is needed.`;
+          `Record: ${JSON.stringify(correction.record)}. Preserve its section, category and source-backed facts; shorten only what is needed.`;
         let problem = "";
         for (let attempt = 1; attempt <= 3; attempt += 1) {
           await watched.startRequest();
@@ -465,6 +466,7 @@ export async function runSkillDeck(options: SkillDeckOptions, dependencies: Skil
           try {
             const record = parseSkillRecord(response?.data.content ?? "", post, id);
             if (correction && record.section !== correction.record.section) throw new Error("section must not change during QA correction");
+            if (correction && record.category !== correction.record.category) throw new Error("category must not change during QA correction");
             return record;
           } catch (error) {
             problem = failureMessage(error);
@@ -539,13 +541,16 @@ export async function runSkillDeck(options: SkillDeckOptions, dependencies: Skil
           "--news", news, "--config", config, "--images", images, "--assets", join(skillRoot, "assets"), "--out", deck,
         ], run);
         const buildSummary = lastJson(built.stdout, "Deck renderer");
+        const counts = new Map(skillTopics.flatMap((topic) => {
+          const count = state.completed.filter((record) => record.category === topic).length;
+          return count ? [[topic, count] as const] : [];
+        }));
         const deckSize = (await stat(deck)).size;
         if (deckSize >= 15_000_000) throw new Error("The generated deck exceeds the 15 MB size limit.");
         if (!isRecord(buildSummary) || buildSummary.news !== posts.length || !Number.isSafeInteger(buildSummary.slides) ||
           Number(buildSummary.slides) < 1 ||
-          !isRecord(buildSummary.per_section) || !skillSections.every((section) =>
-            isRecord(buildSummary.per_section) &&
-            buildSummary.per_section[section] === state.completed.filter((record) => record.section === section).length) ||
+          !isRecord(buildSummary.per_section) || Object.keys(buildSummary.per_section).length !== counts.size ||
+          ![...counts].every(([topic, count]) => isRecord(buildSummary.per_section) && buildSummary.per_section[topic] === count) ||
           !isRecord(buildSummary.images) || !["article", "generated", "icon"].every((key) =>
             isRecord(buildSummary.images) && (buildSummary.images[key] === undefined ||
               (Number.isSafeInteger(buildSummary.images[key]) && Number(buildSummary.images[key]) >= 0))) ||
@@ -603,8 +608,7 @@ export async function runSkillDeck(options: SkillDeckOptions, dependencies: Skil
           writeConsoleMessage(
             `Deck: ${buildSummary.slides} slides, ${posts.length} news (${options.from}–${options.to}); ` +
             `${excludedWeekly} weekly roundup(s) excluded.\n` +
-            `Sections: ${skillSections.map((section) =>
-              `${section} ${state.completed.filter((record) => record.section === section).length}`).join(" · ")}.\n` +
+            `Sections: ${[...counts].map(([topic, count]) => `${topic} ${count}`).join(" · ")}.\n` +
             `Images: ${imageCount("article")} article, ${imageCount("generated")} generated, ${imageCount("icon")} icons; ` +
             `${Number(imageSummary.banners_rejected) + buildSummary.banner_rejected.length} banner(s) rejected. ` +
             `Size: ${(deckSize / 1_000_000).toFixed(2)} MB.\n`, "info",

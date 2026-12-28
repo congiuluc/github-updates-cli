@@ -63,7 +63,7 @@ test("source documentation makes the blog opt-in and distinguishes additive RSS 
 test("skill documentation explains dependencies, recovery, license and static QA", () => {
   const guide = $("#skill-mode").text();
   for (const phrase of ["Python 3.9", "python-pptx", "Pillow", "LibreOffice", "Personal use",
-    "--resume", "--restart", "six sections", "Static checks run on the generated deck",
+    "--resume", "--restart", "by topic, newest first", "GitHub-hosted repository", "Static checks run on the generated deck",
     "QA errors", "--no-ai"]) {
     expect(guide).toContain(phrase);
   }

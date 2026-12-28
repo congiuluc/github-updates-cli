@@ -14,7 +14,7 @@ records with an unknown `section` — the dropped list is in its JSON summary.
 | `type` | `Release` · `Improvement` · `Retired` as labelled on the changelog |
 | `section` | `modelli` · `release` · `improvement` · `governance` · `ide` · `retired` (rules below) |
 | `url` | verified post URL `https://github.blog/changelog/YYYY-MM-DD-<slug>/`, or `null` — never invented |
-| `category` | `agenti` · `automazioni` · `cloud` · `code-review` · `governance` · `ide` · `metriche` · `modelli` · `sicurezza` |
+| `category` | Presentation topic, in deck order: `modelli` · `ide` · `cli` · `agenti` · `code-review` · `automazioni` · `governance` · `metriche` · `sicurezza` · `general` · `github-cloud` |
 | `status` | `GA` · `PUBLIC PREVIEW` · `PRIVATE PREVIEW` · `DISMESSO` · `DISPONIBILE` · `NON INDICATO` (when the source does not establish a status) |
 | `hero_value` | key number or word, ≤ 9 chars (`8`, `71,2%`, `14/12`, `GA`, `2×`); prefer a real number from the post |
 | `hero_label` | what `hero_value` means, ≤ 8 words / 48 chars |
@@ -29,14 +29,17 @@ records with an unknown `section` — the dropped list is in its JSON summary.
 | `image_kind` | `article` (explanatory image from the post, set by `pick_images.py pick --update`) or `generated` (illustration); drives the cover layout only (no caption, nothing in the notes) |
 | `migrations` | optional, Retired only: `[[old, date, alternative], …]` — overrides parsing of the points for the calendar |
 
-## Section rules (test in this order, first match wins; there is NO catch-all "Announcements" section)
+## Topic and layout rules
+Choose `category` by subject across releases, improvements and retirements. Use `github-cloud` only when the feature runs exclusively in the cloud **and** requires a GitHub-hosted repository, e.g. assigning a GitHub issue to a cloud agent. A cloud model, a generic repository mention, optional GitHub integration or a workflow also supporting local repositories or other hosts does not qualify. If uncertain, use the ordinary topic; `general` is for cross-cutting updates. The renderer treats legacy `cloud` records as `general` until reviewed.
+
+Independently choose `section` for the detail layout (first match wins; source type Retired always uses `retired`):
 1. **modelli** — new or updated AI models, model availability in new plans/surfaces/clients, model routing (Fusion, HydraFusion, auto model selection), benchmarks/evaluations of models — whatever the changelog type (Release or Improvement).
 2. **retired** — deprecations, retirements, end of support of models or features (type Retired, or a post announcing a removal date).
 3. **governance** — admin and enterprise controls: policies, managed settings, billing, licences/seats, usage metrics and telemetry, metrics/usage APIs, audit log, identity, admin-facing security and compliance.
 4. **ide** — changes specific to one editor: VS Code, Visual Studio, JetBrains, Xcode, Eclipse (a feature shipped in many clients at once goes to release/improvement).
 5. **release** — new features (type Release) not covered above.
 6. **improvement** — improvements to existing features (type Improvement) not covered above.
-The deck order stays Modelli · Release · Improvement · Governance · IDE · Retired; the list above is the order in which to TEST the rules.
+Only populated topics appear. Each is sorted by publication date descending, independently of `section`.
 
 Excluded always: the recurring roundups titled "GitHub Copilot weekly release(s) …".
 
@@ -46,6 +49,6 @@ Excluded always: the recurring roundups titled "GitHub Copilot weekly release(s)
 > 1. Trova l'URL esatto del post (forma `https://github.blog/changelog/YYYY-MM-DD-<slug>/`, slug = titolo in minuscolo, punteggiatura tolta, spazi → trattini). Usa web_search con il titolo esatto tra virgolette + "github changelog"; puoi provare l'URL ipotizzato con web_fetch. NON inventare URL: se non lo trovi, `"url": null`.
 > 2. Leggi il post completo con web_fetch e ricava SOLO fatti scritti nel post (niente supposizioni né conoscenza esterna). I nomi di modelli/prodotti possono esserti sconosciuti: riportali come scritti.
 > 3. Scrivi i campi in ITALIANO, stile diretto e tecnico, rispettando le lunghezze massime della tabella (vincoli di layout).
-> 4. Assegna `section` con le regole delle sezioni (modelli, retired, governance, ide, poi release/improvement; mai una sezione generica); per le dismissioni scrivi i points come `modello → YYYY-MM-DD → alternativa`.
+> 4. Assegna `category` in base all'argomento (`github-cloud` solo per funzionalità esclusivamente cloud che richiedono un repository su GitHub). Scegli `section` separatamente per il layout; per le dismissioni scrivi i points come `modello → YYYY-MM-DD → alternativa`.
 > 5. Scrivi tutto in italiano tranne `title` (titolo originale inglese) e i nomi propri di prodotti/modelli.
 > Niente markdown, emoji o virgolette tipografiche che rompano il JSON. Prima di scrivere il file verifica con python che il JSON sia valido e che nessun campo superi la lunghezza massima. Scrivi il risultato come array JSON nel file indicato (`json.dump(..., ensure_ascii=False, indent=1)`). Non inviare, pubblicare o modificare nient'altro; non creare documenti Office. Messaggio finale: percorso del file, numero di news elaborate, id con url null.

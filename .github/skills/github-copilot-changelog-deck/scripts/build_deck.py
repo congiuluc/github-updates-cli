@@ -21,7 +21,7 @@ Inputs
   --assets     folder with cover.jpg, closer.jpg and ic-<section>.png icons
 Rules enforced here (not left to the model):
   * weekly roundups ("GitHub Copilot weekly release…") and records outside the period are dropped
-  * six sections in fixed order, newest first inside each section
+  * one section per active topic, newest first regardless of detail layout
   * text is auto-fitted (font shrinks, never below 11 pt) so nothing overflows its box
   * one dark ground on every slide, one rounded card shape, Segoe UI
   * every news slide (cover + detail) shows its date bottom-right as yyyy-MM-dd
@@ -50,15 +50,9 @@ CW = W - 2 * M
 BG, CARD, CARD2, BORDER = "0F0A26", "1B1538", "141026", "2E2752"
 INK, INK2, MUTED, ACC = "EDEAF7", "C4BEDD", "B8B1D6", "A371F7"
 FONT, MONO = "Segoe UI", "Consolas"
-SEC = [
-    ("modelli", "Modelli", "F778BA", "3A1530", "Nuovi modelli, Fusion e benchmark"),
-    ("release", "Release", "3FB950", "10301E", "Nuove funzionalità e integrazioni"),
-    ("improvement", "Improvement", "A371F7", "2A1A52", "Miglioramenti a funzionalità esistenti"),
-    ("governance", "Governance", "58A6FF", "0E2545", "Policy, identità, licenze, sicurezza e metriche per gli admin"),
-    ("ide", "IDE", "39C5CF", "0B3036", "VS Code, Visual Studio, JetBrains, Xcode ed Eclipse"),
-    ("retired", "Retired", "F0883E", "3A2014", "Modelli e componenti in dismissione"),
-]
-SM = {s[0]: s for s in SEC}
+with open(os.path.join(os.path.dirname(__file__), "..", "assets", "topics.it.json"), encoding="utf-8") as f:
+    COPY = json.load(f)
+SM = {row[0]: row for row in COPY["topics"]}
 MESI = ["", "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto",
         "settembre", "ottobre", "novembre", "dicembre"]
 MS = ["", "gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
@@ -343,6 +337,11 @@ def set_link_colors(prs, link="C9B6FF", followed="B8B1D6"):
 
 
 # ---------------------------------------------------------------- data
+def topic(n):
+    # Legacy "cloud" did not imply a required GitHub repository.
+    return "general" if n.get("category") == "cloud" else n.get("category")
+
+
 def load(args):
     news = json.load(open(args.news, encoding="utf-8"))
     cfg = json.load(open(args.config, encoding="utf-8")) if args.config else {}
@@ -353,10 +352,13 @@ def load(args):
         if WEEKLY.search(n.get("title", "")) or n.get("exclude"): why = "riepilogo settimanale/escluso"
         elif p0 and n["date"] < p0: why = "prima del periodo"
         elif p1 and n["date"] > p1: why = "dopo il periodo"
-        elif n.get("section") not in SM: why = f"sezione non valida: {n.get('section')}"
+        elif n.get("section") not in DET: why = f"sezione non valida: {n.get('section')}"
+        elif topic(n) not in SM: why = f"Invalid category: {n.get('category')}"
         (dropped if why else keep).append((n, why))
-    items = {k[0]: [] for k in SEC}
-    for n, _ in keep: items[n["section"]].append(n)
+    items = {key: [] for key in SM}
+    for n, _ in keep: items[topic(n)].append(n)
+    items = {key: group for key, group in items.items() if group}
+    if not items: raise ValueError("No articles with a valid topic and layout in this period.")
     for k in items: items[k].sort(key=lambda n: (n["date"], str(n["id"])), reverse=True)
     return items, cfg, [(n["title"], w) for n, w in dropped]
 
@@ -382,7 +384,7 @@ def find_image(n, folder):
 
 # ---------------------------------------------------------------- detail layouts
 def header(s, n, key):
-    _, name, col, tint, _ = SM[key]
+    _, name, col, *_ = SM[key]
     ty = "" if n["type"].lower() == key else f" · {n['type'].upper()}"
     eyebrow(s, f"{name.upper()} · {ds(n['date']).upper()} {D(n['date']).year}{ty} · DETTAGLIO", col, w=8200000, y=300000)
     pc, pf = pillc(n["status"]); w = pw(n["status"]); pill(s, M + CW - w, 290000, w, n["status"], pc, pf)
@@ -576,6 +578,7 @@ def main():
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
     items, cfg, dropped = load(args)
+    sections = [SM[key] for key in items]
     cnt = {k: len(v) for k, v in items.items()}; TOT = sum(cnt.values())
     allnews = [n for k in items for n in items[k]]
     p0 = cfg.get("period_start") or min(n["date"] for n in allnews)
@@ -597,22 +600,20 @@ def main():
     S_cover, S_over, S_agenda = new(), new(), new()
     groups.append(("Introduzione", [S_cover, S_over, S_agenda]))
     plan = {}
-    for key, *_ in SEC:
+    for key, *_ in sections:
         div = new(); L = items[key]
-        chunks = [L[i:i + 7] for i in range(0, len(L), 7)] or [[]]
+        chunks = [L[i:i + 7] for i in range(0, len(L), 7)]
         idx = [new() for _ in chunks]
         pairs = [(new(), new()) for _ in L]
-        cal = []
-        if key == "retired":
-            seen = {}
-            for n in L:  # newest post first: keep the latest statement for each (component, date)
-                for a, b, c in parse_migrations(n)[0]: seen.setdefault((a.lower(), b), (a, b, c, n["date"]))
-            cal_rows = sorted(seen.values(), key=lambda r: date_key(r[1]), reverse=True)
-            ncal = (len(cal_rows) + 8) // 9
-            cal = [new() for _ in range(ncal)]
-        plan[key] = (div, chunks, idx, pairs, cal)
-        if cal: plan["_cal_rows"] = cal_rows
-        groups.append((SM[key][1], [div] + idx + [x for p in pairs for x in p] + cal))
+        plan[key] = (div, chunks, idx, pairs)
+        groups.append((SM[key][1], [div] + idx + [x for p in pairs for x in p]))
+    seen = {}
+    for n in sorted(allnews, key=lambda n: (n["date"], str(n["id"])), reverse=True):
+        if n["section"] == "retired":
+            for a, b, c in parse_migrations(n)[0]: seen.setdefault((a.lower(), b), (a, b, c, n["date"]))
+    rows = sorted(seen.values(), key=lambda r: date_key(r[1]), reverse=True)
+    cal = [new() for _ in range((len(rows) + 8) // 9)]
+    if cal: groups.append((COPY["calendar"], cal))
     S_close = new(); groups.append(("Chiusura", [S_close]))
     num = {id(s): i + 1 for i, s in enumerate(prs.slides)}
     sn = lambda s: list(prs.slides).index(s) + 1
@@ -624,13 +625,13 @@ def main():
     text(s, M + 150000, 1350000, 6600000, 400000, "GITHUB CHANGELOG · LABEL COPILOT", size=13, color=ACC, bold=True, ls=2, autofit=False)
     text(s, M + 150000, 1800000, 6600000, 1600000, paras=[dict(text="GitHub Copilot"), dict(text="novità dal changelog")], size=40, bold=True)
     text(s, M + 150000, 3450000, 6400000, 800000,
-         paras=[dict(text=f"{TOT} news dal {dl(p0)} al {dl(p1)},"), dict(text="per sezione e dalla più recente, con dettaglio")], size=18, color=INK2)
-    x, y = M + 150000, 4450000
-    for key, name, col, tint, _ in SEC:
-        if not cnt[key]: continue
-        lab = f"{cnt[key]} {name}"; w = pw(lab, 14)
-        if x + w > M + 6900000: x = M + 150000; y += 520000
-        pill(s, x, y, w, lab, col, tint, size=14); x += w + 130000
+         paras=[dict(text=f"{TOT} news dal {dl(p0)} al {dl(p1)},"), dict(text=COPY["order"])], size=18, color=INK2)
+    x, y = M + 150000, 4300000
+    size = 11 if len(sections) > 6 else 14
+    for key, name, col, tint, *_ in sections:
+        lab = f"{cnt[key]} {name}"; w = pw(lab, size)
+        if x + w > M + 6900000: x = M + 150000; y += 440000
+        pill(s, x, y, w, lab, col, tint, size=size, h=380000); x += w + 100000
     text(s, M + 150000, 5650000, 6600000, 400000, f"{cfg.get('author', '')} · {cfg.get('deck_date', dl(p1))}".strip(" ·"), size=14, color=MUTED, autofit=False)
     notes(s, f"Aggiornamenti GitHub Copilot dal GitHub Changelog (label copilot) pubblicati dal {dd(p0)} al {dd(p1)}, "
              f"esclusi i riepiloghi 'GitHub Copilot weekly releases'.\nFonte: https://github.blog/changelog/label/copilot/")
@@ -640,14 +641,15 @@ def main():
     eyebrow(s, f"PANORAMICA · {dl(p0).upper()} – {dl(p1).upper()}", ACC)
     text(s, M, 720000, CW, 700000, f"{TOT} novità nel periodo", size=28, bold=True, autofit=False)
     x = M
-    act = [k for k in SEC if cnt[k[0]]]
-    for key, name, col, *_ in act:
+    for key, name, col, *_ in sections:
         w = round(CW * cnt[key] / TOT); box(s, x, 1550000, w, 380000, col, shape="rect"); x += w
-    step = CW // len(act)
-    for j, (key, name, col, *_) in enumerate(act):
-        xx = M + j * step
-        box(s, xx, 2110000, 170000, 170000, col, shape="oval")
-        text(s, xx + 220000, 1990000, step - 240000, 420000, f"{cnt[key]} {name}", size=14, bold=True)
+    columns = min(5, len(sections))
+    step = CW // columns
+    for j, (key, name, col, *_) in enumerate(sections):
+        xx, yy = M + j % columns * step, 1960000 + j // columns * 240000
+        box(s, xx, yy + 50000, 140000, 140000, col, shape="oval")
+        lab = f"{cnt[key]} {name}"
+        text(s, xx + 180000, yy, step - 200000, 240000, lab, size=one_line(lab, 13, step - 200000, minsize=11), bold=True)
     # weekly buckets (Monday based)
     d0, d1 = D(p0), D(p1); start = d0 - dt.timedelta(days=d0.weekday()); weeks = []
     while start <= d1:
@@ -670,7 +672,7 @@ def main():
     if not hl:
         top_days = Counter(n["date"] for n in allnews).most_common(2)
         hl = [dict(value=str(c), label=f"news pubblicate il {dl(d)}", detail="") for d, c in top_days]
-        hl.append(dict(value=str(sum(1 for n in items["modelli"] if n["type"].lower() == "release")), label="nuovi modelli o release di modelli", detail=""))
+        hl.append(dict(value=str(sum(1 for n in items.get("modelli", []) if n["type"].lower() == "release")), label="nuovi modelli o release di modelli", detail=""))
     rx = cx0 + cw + 200000; rw = W - M - rx
     for j, h_ in enumerate(hl[:3]):
         if h_.get("date"): val = str(sum(1 for n in allnews if n["date"] == h_["date"]))
@@ -687,41 +689,45 @@ def main():
     # --- agenda
     s = S_agenda
     eyebrow(s, "COME È ORGANIZZATO IL DECK", ACC)
-    text(s, M, 720000, CW, 700000, f"{len(SEC)} sezioni, una news per coppia di slide", size=28, bold=True, autofit=False)
-    for j, (key, name, col, tint, sub) in enumerate(SEC):
-        yy = 1500000 + j * 770000
-        div, chunks, idx, pairs, cal = plan[key]
-        last = cal[-1] if cal else pairs[-1][1] if pairs else idx[-1]
-        box(s, M, yy, CW, 720000, CARD, line=BORDER, shadow=True)
-        pill(s, M + 170000, yy + 140000, 900000, str(cnt[key]), col, tint, size=18, h=440000)
-        text(s, M + 1300000, yy + 20000, 7000000, 680000, paras=[dict(text=name, size=17, bold=True), dict(text=sub, size=12, color=INK2)], target=idx[0])
-        text(s, M + CW - 2700000, yy + 140000, 2500000, 440000, f"slide {sn(div)}–{sn(last)}", size=14, color=col, bold=True, align="right", autofit=False, target=div)
-    notes(s, "Ogni news ha una copertina (immagine dell'articolo o illustrazione esplicativa, dato chiave) e una slide di dettaglio con layout diverso per sezione.\nOrdine dalla più recente in ogni sezione. Il nome apre l'indice nascosto; l'intervallo apre la sezione.")
+    text(s, M, 720000, CW, 700000, f"{len(sections)} sezioni, una news per coppia di slide", size=28, bold=True, autofit=False)
+    compact = len(sections) > 6
+    width = (CW - 160000) // 2 if compact else CW
+    for j, (key, name, col, tint, sub, _) in enumerate(sections):
+        xx = M + (j // 6) * (width + 160000)
+        yy = 1500000 + (j % 6) * 770000
+        div, chunks, idx, pairs = plan[key]
+        last = pairs[-1][1]
+        box(s, xx, yy, width, 720000, CARD, line=BORDER, shadow=True)
+        pill(s, xx + 120000, yy + 140000, 750000, str(cnt[key]), col, tint, size=16, h=440000)
+        lines = [dict(text=name, size=16, bold=True)]
+        if not compact: lines.append(dict(text=sub, size=12, color=INK2))
+        text(s, xx + 1000000, yy + 20000, width - 2650000, 680000, paras=lines, anchor="middle", target=idx[0])
+        text(s, xx + width - 1600000, yy + 140000, 1500000, 440000, f"slide {sn(div)}–{sn(last)}", size=12, color=col, bold=True, align="right", target=div)
+    if cal:
+        text(s, M, 6150000, CW, 400000, f"{COPY['calendar']} → {sn(cal[0])}", size=14, color=ACC, bold=True, target=cal[0])
+    notes(s, COPY["agenda"])
 
     imgdir = os.path.join(work)
     # --- sections
-    for key, name, col, tint, sub in SEC:
-        div, chunks, idx, pairs, cal = plan[key]; L = items[key]
-        s = div; nsec = [k[0] for k in SEC].index(key) + 1
-        text(s, M, 1150000, 6000000, 400000, f"SEZIONE {nsec} DI {len(SEC)}", size=13, color=MUTED, bold=True, ls=2, autofit=False)
+    for nsec, (key, name, col, tint, sub, icon) in enumerate(sections, 1):
+        div, chunks, idx, pairs = plan[key]; L = items[key]
+        s = div
+        text(s, M, 1150000, 6000000, 400000, f"SEZIONE {nsec} DI {len(sections)}", size=13, color=MUTED, bold=True, ls=2, autofit=False)
         text(s, M, 1600000, 5000000, 2150000, str(len(L)), size=130, bold=True, color=col, autofit=False)
         text(s, M, 3800000, 6500000, 800000, name, size=36, bold=True, autofit=False)
         text(s, M, 4620000, 6600000, 700000, sub, size=18, color=INK2)
-        lab = f"{ds(L[-1]['date'])} → {ds(L[0]['date'])} {D(L[0]['date']).year}" if L else "Nessuna novità nel periodo"
+        lab = f"{ds(L[-1]['date'])} → {ds(L[0]['date'])} {D(L[0]['date']).year}"
         pill(s, M, 5400000, pw(lab, 14), lab, col, tint, size=14)
         box(s, 7300000, 1250000, 4200000, 4200000, tint, shape="oval")
-        ic = asset(f"ic-{key}.png")
+        ic = asset(f"ic-{icon}.png")
         if os.path.exists(ic): picture(s, ic, 7900000, 1850000, 3000000, 3000000, mode="contain", alt=f"Icona della sezione {name}")
-        notes(s, f"Sezione {name}: {len(L)} news, dal {dl(L[-1]['date'])} al {dl(L[0]['date'])}, in ordine dalla più recente."
-              if L else f"Sezione {name}: nessuna novità nel periodo.")
+        notes(s, f"Sezione {name}: {len(L)} news, dal {dl(L[-1]['date'])} al {dl(L[0]['date'])}, in ordine dalla più recente.")
         # index
         for ci, (ch, s) in enumerate(zip(chunks, idx)):
             eyebrow(s, f"{name.upper()} · INDICE {ci + 1}/{len(chunks)}", col)
-            text(s, M, 700000, CW - 2000000, 650000, f"{name}: le news in breve" + (f" ({ci + 1}/{len(chunks)})" if len(chunks) > 1 else ""), size=26, bold=True, autofit=False)
+            text(s, M, 700000, CW - 2000000, 650000, f"{name}: le news in breve" + (f" ({ci + 1}/{len(chunks)})" if len(chunks) > 1 else ""), size=26, bold=True)
             if ci + 1 < len(idx):
                 text(s, M + CW - 1900000, 780000, 1900000, 450000, "Indice successivo →", size=12, color=col, align="right", target=idx[ci + 1])
-            if not ch:
-                text(s, M, 1600000, CW, 600000, "Nessuna novità nel periodo.", size=18, color=INK2)
             for j, n in enumerate(ch):
                 yy = 1450000 + j * 700000; cov = pairs[L.index(n)][0]
                 box(s, M, yy, CW, 650000, CARD, line=BORDER)
@@ -751,10 +757,10 @@ def main():
                 box(s, cx, cy, cwid, ph + 200000, CARD, line=BORDER, shadow=True)
                 picture(s, img, cx + 100000, cy + 100000, cwid - 200000, ph, mode="contain", alt=f"Immagine dall'articolo: {n['title']}")
             else:                             # no image: section icon in a tinted circle (never a blank cover)
-                LW = 6750000; ic = asset(f"ic-{key}.png")
+                LW = 6750000
                 box(s, 7750000, 1500000, 3900000, 3900000, tint, shape="oval")
                 if os.path.exists(ic): picture(s, ic, 8300000, 2050000, 2800000, 2800000, mode="contain", alt=f"Icona della sezione {name}")
-            eyebrow(s, f"{name.upper()} · NEWS {i + 1}/{len(L)}", col, w=LW - 2200000, y=560000)
+            text(s, M, 560000, LW - pw(n["status"]) - 100000, 400000, f"{name.upper()} · NEWS {i + 1}/{len(L)}", size=12, color=col, bold=True)
             w = pw(n["status"]); pill(s, M + LW - w, 540000, w, n["status"], pc, pf)
             text(s, M, 1000000, LW, 440000, f"{dl(n['date'])} · {n['type']}", size=14, color=MUTED, autofit=False)
             text(s, M, 1500000, LW, 1800000, n["title"], size=30, bold=True, minsize=20)
@@ -766,32 +772,30 @@ def main():
             date_tag(s, n["date"])
             notes(s, nnotes(n, kind if src else None))
             s = sd
-            header(s, n, key); DET[key](s, n, col, tint)
+            header(s, n, key); DET[n["section"]](s, n, col, tint)
             footer(s, f"Fonte: GitHub Changelog, post del {dd(n['date'])}", w=CW // 2, link=n["url"])
             date_tag(s, n["date"])
             notes(s, nnotes(n, None))
-        # retired calendar
-        if cal:
-            today = cfg.get("today") or p1
-            rows = plan["_cal_rows"]
-            for ci, s in enumerate(cal):
-                per = -(-len(rows) // len(cal)); part = rows[ci * per:(ci + 1) * per]
-                eyebrow(s, f"RETIRED · CALENDARIO {ci + 1}/{len(cal)}", col)
-                text(s, M, 700000, CW, 650000, "Calendario delle dismissioni", size=26, bold=True, autofit=False)
-                cols_ = [(0, 3500000), (3500000, 1900000), (5400000, 1800000), (7200000, CW - 7200000)]
-                ty, rh = 1500000, 450000
-                for k, h_ in enumerate(["MODELLO / COMPONENTE", "DATA", "STATO", "ALTERNATIVA SUGGERITA"]):
-                    label(s, M + cols_[k][0] + 200000, ty, cols_[k][1] - 250000, h_)
-                for ri, (a, b, c, d) in enumerate(part):
-                    yy = ty + (ri + 1) * rh
-                    past = date_key(b) < (cfg.get("today") or p1)
-                    box(s, M, yy, CW, rh - 30000, "231C45" if ri % 2 == 0 else CARD, radius=60000)
-                    text(s, M + 200000, yy, cols_[0][1] - 250000, rh - 30000, a, size=14, bold=True, anchor="middle")
-                    text(s, M + cols_[1][0] + 200000, yy, cols_[1][1] - 250000, rh - 30000, b, size=14, bold=True, color=MUTED if past else col, anchor="middle")
-                    pill(s, M + cols_[2][0] + 150000, yy + 45000, 1450000, "DISMESSO" if past else "IN ARRIVO", MUTED if past else col, "2A2346" if past else tint, size=12, h=340000)
-                    text(s, M + cols_[3][0] + 200000, yy, cols_[3][1] - 250000, rh - 30000, c, size=14, color=INK2, anchor="middle")
-                footer(s, "Fonte: annunci di dismissione del GitHub Changelog (sezione Retired)")
-                notes(s, "Date e alternative dagli annunci di dismissione.\n" + "\n".join(f"{a} → {b} → {c} (post del {dd(d)})" for a, b, c, d in part))
+
+    # Retirement dates span topics, so keep the calendar after all article pairs.
+    col, tint = "F0883E", "3A2014"
+    for ci, s in enumerate(cal):
+        per = -(-len(rows) // len(cal)); part = rows[ci * per:(ci + 1) * per]
+        eyebrow(s, f"RETIRED · CALENDARIO {ci + 1}/{len(cal)}", col)
+        text(s, M, 700000, CW, 650000, "Calendario delle dismissioni", size=26, bold=True, autofit=False)
+        cols_ = [(0, 3500000), (3500000, 1900000), (5400000, 1800000), (7200000, CW - 7200000)]
+        ty, rh = 1500000, 450000
+        for k, h_ in enumerate(["MODELLO / COMPONENTE", "DATA", "STATO", "ALTERNATIVA SUGGERITA"]):
+            label(s, M + cols_[k][0] + 200000, ty, cols_[k][1] - 250000, h_)
+        for ri, (a, b, c, d) in enumerate(part):
+            yy = ty + (ri + 1) * rh
+            past = date_key(b) < (cfg.get("today") or p1)
+            box(s, M, yy, CW, rh - 30000, "231C45" if ri % 2 == 0 else CARD, radius=60000)
+            text(s, M + 200000, yy, cols_[0][1] - 250000, rh - 30000, a, size=14, bold=True, anchor="middle")
+            text(s, M + cols_[1][0] + 200000, yy, cols_[1][1] - 250000, rh - 30000, b, size=14, bold=True, color=MUTED if past else col, anchor="middle")
+            pill(s, M + cols_[2][0] + 150000, yy + 45000, 1450000, "DISMESSO" if past else "IN ARRIVO", MUTED if past else col, "2A2346" if past else tint, size=12, h=340000)
+            text(s, M + cols_[3][0] + 200000, yy, cols_[3][1] - 250000, rh - 30000, c, size=14, color=INK2, anchor="middle")
+        notes(s, "Date e alternative dagli annunci di dismissione.\n" + "\n".join(f"{a} → {b} → {c} (post del {dd(d)})" for a, b, c, d in part))
 
     # --- closer
     s = S_close
@@ -800,11 +804,7 @@ def main():
     X0 = 5400000; XW = W - M - X0
     text(s, X0, 420000, XW, 400000, "PROSSIMI PASSI", size=12, color=ACC, bold=True, ls=2, autofit=False)
     text(s, X0, 800000, XW, 700000, "Cosa fare adesso", size=28, bold=True, autofit=False)
-    acts = cfg.get("actions") or [
-        dict(title="Aggiorna le policy dei modelli", body="Abilita le alternative prima delle date di dismissione nel calendario Retired."),
-        dict(title="Rivedi la governance", body="Controlla le novità della sezione Governance: policy, metriche e controlli enterprise."),
-        dict(title="Prova le novità principali", body="Parti dalle news in GA della sezione Release e dai nuovi modelli."),
-        dict(title="Aggiorna gli IDE", body="Porta VS Code, Visual Studio e JetBrains alle versioni citate nella sezione IDE.")]
+    acts = cfg.get("actions") or COPY["actions"]
     for j, a in enumerate(acts[:4]):
         yy = 1650000 + j * 1120000
         box(s, X0, yy, XW, 1040000, CARD, line=BORDER, shadow=True)

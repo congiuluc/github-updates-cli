@@ -9,8 +9,54 @@ import type { EnrichedPost } from "./types.js";
 import { sectionDetailKeys } from "./types.js";
 import { sections } from "./types.js";
 import { parseLocalization } from "./locales.js";
+import { inferTopic } from "./topics.js";
 
 let outputDirectory: string | undefined;
+
+test.each([
+  ["Copilot cloud agent", "Assign GitHub issues to the agent.", "GitHub Cloud"],
+  ["Cloud-only task", "Requires a repository hosted on GitHub.", "GitHub Cloud"],
+  ["Copilot cloud agent", "Supports GitHub repositories and Azure DevOps.", "Agents"],
+  ["Copilot CLI", "You can run locally or in the cloud with GitHub repositories.", "Copilot CLI"],
+  ["Copilot cloud agent", "GitHub repository integration is optional.", "Agents"],
+  ["Cloud-only models", "A GitHub repository is not required.", "Models"],
+  ["Cloud-only models", "Examples are published in a GitHub repository.", "Models"],
+  ["Code review", "Review local files or GitHub pull requests.", "Code review"],
+  ["Model picker", "The cloud service lists available models.", "Models"],
+] as const)("infers a topic without AI for %s: %s", (title, plainText, expected) => {
+  expect(inferTopic({ title, plainText }, "Announcements")).toBe(expected);
+});
+
+test("groups mixed layouts by topic, with newest pairs first and a dedicated cloud section", async () => {
+  outputDirectory = await mkdtemp(join(tmpdir(), "copilot-topic-deck-"));
+  const base: EnrichedPost = {
+    title: "Original launch", url: "https://example.com/launch", publishedAt: "2026-08-01",
+    plainText: "Feature launch.", html: "", imageUrls: [], links: [],
+    section: "Announcements", topic: "Agents", changelogType: "Release",
+    summary: "Feature launch.", notes: [], speakerNotes: { en: "Notes." },
+    details: { announcement: "Launch", availability: "GA", impact: "Impact", audience: "Everyone" },
+  };
+  const posts: EnrichedPost[] = [
+    base,
+    { ...base, topic: "GitHub Cloud", title: "Hosted task", publishedAt: "2026-08-22" },
+    { ...base, title: "New grouping", publishedAt: "2026-08-18", changelogType: "Improvement",
+      section: "IDE", details: { feature: "Grouping", availability: "GA", keyCapabilities: "Group", howToUse: "Open" } },
+  ];
+  const path = await writePresentation(posts, outputDirectory, new Date("2026-08-01"), new Date("2026-08-31"),
+    { slidesLanguage: "en", speakerNotesLanguages: ["en"] });
+  const zip = await JSZip.loadAsync(await readFile(path));
+  const xml = await zip.file("ppt/presentation.xml")!.async("string");
+  expect([...xml.matchAll(/<p14:section name="([^"]+)"/g)].map((match) => match[1]))
+    .toEqual(["GITHUB COPILOT · CHANGELOG", "Agents", "Cloud · GitHub repos"]);
+  const slide = (number: number) => zip.file(`ppt/slides/slide${number}.xml`)!.async("string");
+  expect(await slide(3)).toContain("New grouping");
+  expect(await slide(4)).toContain("FEATURE");
+  expect(await slide(5)).toContain("Original launch");
+  expect(await slide(6)).toContain("ANNOUNCEMENT");
+  expect(await slide(8)).toContain("Hosted task");
+  expect(await slide(9)).toContain("CLOUD · GITHUB REPOS");
+  expect(posts[0]).toBe(base);
+});
 
 test.each([
   ["ja", "開発者向けの新しい機能を紹介して関連する作業の変更内容と必要な設定を詳しく説明します"],

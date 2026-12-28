@@ -5,7 +5,6 @@ import JSZip from "jszip";
 import { expect, test, vi } from "vitest";
 import type { EnrichmentCopilotClient } from "./enricher.js";
 import { runSkillDeck, type SkillDeckOptions } from "./skill-deck.js";
-import { skillSections } from "./skill-content.js";
 import { CreditLimitError } from "./usage.js";
 
 const generated = {
@@ -21,16 +20,16 @@ const generated = {
   facts: ["Sessioni agente", "Editor", "Copilot"],
 };
 
-function item(title: string, day: number): string {
+function item(title: string, day: number, type = "Improvement"): string {
   return `<item><title>${title}</title><link>https://github.blog/changelog/2026-08-${day}-update</link>
-    <pubDate>2026-08-${day}</pubDate><category>Improvement</category>
+    <pubDate>2026-08-${day}</pubDate><category>${type}</category>
     <description>Copilot groups related agent sessions and preserves context in the editor.</description></item>`;
 }
 
-async function fixture(titles: string[]) {
+async function fixture(titles: string[], types: string[] = []) {
   const directory = await mkdtemp(join(tmpdir(), "copilot-skill-test-"));
   const feed = join(directory, "feed.xml");
-  await writeFile(feed, `<rss><channel>${titles.map((title, index) => item(title, 20 - index)).join("")}</channel></rss>`);
+  await writeFile(feed, `<rss><channel>${titles.map((title, index) => item(title, 20 - index, types[index])).join("")}</channel></rss>`);
   const output = join(directory, "output");
   const options: SkillDeckOptions = {
     from: "2026-08-01", to: "2026-08-31", output, feed, model: "auto",
@@ -64,7 +63,7 @@ function fakePython(issuesByRound: Array<Array<{ slide: number; check: string; m
     if (args[0] === "-m" && args[1] === "render_pptx.cli") {
       const directory = args[3];
       await mkdir(directory);
-      const slides = 16 + 2 * builds.at(-1)!.length;
+      const slides = 6 + 2 * builds.at(-1)!.length;
       for (let i = 1; i <= slides - Number(omitPreview); i += 1) {
         await writeFile(join(directory, `slide_${i}.png`), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
       }
@@ -76,12 +75,12 @@ function fakePython(issuesByRound: Array<Array<{ slide: number; check: string; m
       return { stdout: JSON.stringify({ article: 0, needs_illustration: [], banners_rejected: 0, review: [] }), stderr: "", code: 0 };
     }
     if (script === "build_deck.py") {
-      const records = JSON.parse(await readFile(option("--news"), "utf8")) as Array<{ section: string }>;
+      const records = JSON.parse(await readFile(option("--news"), "utf8")) as Array<{ category: string }>;
       builds.push(records);
       await writeFile(option("--out"), "fake presentation");
       return { stdout: JSON.stringify({
-        news: records.length, slides: 16 + 2 * records.length, dropped: [], banner_rejected: [],
-        per_section: Object.fromEntries(skillSections.map((section) => [section, records.filter((record) => record.section === section).length])),
+        news: records.length, slides: 6 + 2 * records.length, dropped: [], banner_rejected: [],
+        per_section: { agenti: records.length },
         images: { icon: records.length },
       }), stderr: "", code: 0 };
     }
@@ -159,7 +158,7 @@ test("generates one optional preview per slide after static checks", async () =>
     expect(probe?.[1].join(" ")).toContain("render_pptx.cli");
     const qa = (await readdir(output)).find((name) => name.includes(".qa-"));
     expect(qa).toBeDefined();
-    expect(await readdir(join(output, qa!, "previews"))).toHaveLength(18);
+    expect(await readdir(join(output, qa!, "previews"))).toHaveLength(8);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
@@ -171,7 +170,7 @@ test("does not deliver a deck if requested previews are incomplete", async () =>
   const { client } = clientWithResponses([[JSON.stringify(generated)]]);
   try {
     await expect(runSkillDeck({ ...options, preview: true }, { clientFactory: () => client, runProcess: python.runProcess }))
-      .rejects.toThrow("Preview rendering did not produce slide_18.png");
+      .rejects.toThrow("Preview rendering did not produce slide_8.png");
     const files = await readdir(output);
     expect(files.some((name) => name.endsWith(".pptx"))).toBe(false);
     expect(files.some((name) => name.endsWith(".checkpoint.json"))).toBe(true);
@@ -244,7 +243,7 @@ test("resumes accepted articles and refuses a budget when previous usage was not
 
 test("repairs article-level QA errors before delivering a deck", async () => {
   const { directory, options } = await fixture(["Agent grouping"]);
-  const python = fakePython([[{ slide: 10, check: "overflow", msg: "Text too long" }], []]);
+  const python = fakePython([[{ slide: 6, check: "overflow", msg: "Text too long" }], []]);
   const { client, createSession } = clientWithResponses([
     [JSON.stringify(generated)], [JSON.stringify({ ...generated, summary: "Copilot raggruppa le sessioni nell'editor." })],
   ]);
@@ -282,7 +281,10 @@ test("keeps the checkpoint and QA report instead of delivering a deck on a non-r
 test.skipIf(!process.env.SKILL_TEST_PYTHON)(
   "runs the bundled Python renderer and verifies the real PowerPoint and static QA",
   async () => {
-    const { directory, output, options } = await fixture(["Agent grouping", "Model retirement"]);
+    const { directory, output, options } = await fixture(
+      ["Agent grouping", "Model retirement", "Cloud agent for GitHub issues", "Agent launch"],
+      ["Improvement", "Retired", "Improvement", "Release"],
+    );
     const { client } = clientWithResponses([
       [JSON.stringify(generated)],
       [JSON.stringify({
@@ -295,6 +297,8 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
         facts: ["Modello precedente", "1 febbraio 2026", "Modello alternativo"],
         migrations: [["Modello precedente", "2026-02-01", "Modello alternativo"]],
       })],
+      [JSON.stringify({ ...generated, category: "github-cloud" })],
+      [JSON.stringify({ ...generated, section: "release" })],
     ]);
     try {
       const preview = Boolean(process.env.SKILL_TEST_PREVIEW);
@@ -306,12 +310,12 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
       expect(qa).toBeDefined();
       const archive = await JSZip.loadAsync(await readFile(join(output, deck!)));
       const slides = Object.keys(archive.files).filter((name) => /^ppt\/slides\/slide\d+\.xml$/.test(name));
-      expect(slides).toHaveLength(21);
+      expect(slides).toHaveLength(19);
       const presentation = await archive.file("ppt/presentation.xml")!.async("string");
       expect([...presentation.matchAll(/<p14:section name="([^"]+)"/g)].map((match) => match[1]))
-        .toEqual(["Introduzione", "Modelli", "Release", "Improvement", "Governance", "IDE", "Retired", "Chiusura"]);
+        .toEqual(["Introduzione", "Modelli", "Agenti", "Cloud · Repo GitHub", "Calendario", "Chiusura"]);
       const agendaLinks = await archive.file("ppt/slides/_rels/slide3.xml.rels")!.async("string");
-      for (const number of [5, 7, 9, 13, 15, 17]) {
+      for (const number of [5, 9, 15]) {
         expect(await archive.file(`ppt/slides/slide${number}.xml`)!.async("string")).toMatch(/show="0"/);
         expect(agendaLinks).toContain(`Target="slide${number}.xml"`);
       }
@@ -319,7 +323,9 @@ test.skipIf(!process.env.SKILL_TEST_PYTHON)(
       const detail = await archive.file("ppt/slides/slide11.xml")!.async("string");
       expect(cover).toContain("2026-08-20");
       expect(detail).toContain("2026-08-20");
-      const calendar = await archive.file("ppt/slides/slide20.xml")!.async("string");
+      expect(await archive.file("ppt/slides/slide12.xml")!.async("string")).toContain("Agent launch");
+      expect(await archive.file("ppt/slides/slide16.xml")!.async("string")).toContain("Cloud agent for GitHub issues");
+      const calendar = await archive.file("ppt/slides/slide18.xml")!.async("string");
       expect(calendar).toContain("2026-02-01");
       expect(calendar).toContain("DISMESSO");
       expect(calendar).not.toContain("IN ARRIVO");
