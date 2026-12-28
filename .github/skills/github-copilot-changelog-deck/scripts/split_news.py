@@ -12,13 +12,14 @@ are dropped. Writes <out_dir>/master.json (with ids 1..N, newest first) and <out
 """
 import argparse, json, os, re
 from collections import Counter
+from pathlib import Path
 
 ap = argparse.ArgumentParser()
 ap.add_argument("list_json"); ap.add_argument("out_dir")
 ap.add_argument("--batches", type=int, default=4)
 ap.add_argument("--start"); ap.add_argument("--end")
 a = ap.parse_args()
-raw = json.load(open(a.list_json, encoding="utf-8"))
+raw = json.loads(Path(a.list_json).read_text(encoding="utf-8"))
 keep, dropped, seen = [], [], set()
 for r in raw:
     t = r["title"].strip()
@@ -31,7 +32,9 @@ items = [dict(id=i + 1, date=r["date"], title=r["title"].strip(), type=r.get("ty
               section=r.get("section") or {"retired": "retired", "improvement": "improvement"}.get(r.get("type", "").lower(), "release"),
               url=r.get("url")) for i, r in enumerate(keep)]
 os.makedirs(a.out_dir, exist_ok=True)
-json.dump(items, open(os.path.join(a.out_dir, "master.json"), "w"), ensure_ascii=False, indent=1)
+Path(os.path.join(a.out_dir, "master.json")).write_text(
+    json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
 for k in range(a.batches):
-    json.dump(items[k::a.batches], open(os.path.join(a.out_dir, f"in_{k}.json"), "w"), ensure_ascii=False, indent=1)
+    Path(os.path.join(a.out_dir, f"in_{k}.json")).write_text(
+        json.dumps(items[k::a.batches], ensure_ascii=False, indent=1), encoding="utf-8")
 print(len(items), "news;", "excluded weekly:", dropped, ";", dict(Counter(i["type"] for i in items)))

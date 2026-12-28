@@ -1,5 +1,5 @@
 import type { CopilotClient } from "@github/copilot-sdk";
-import { load } from "cheerio";
+import { parseHtml } from "./html-dom.js";
 import { buildEnrichmentPrompt } from "./enrichment-prompt.js";
 import { isTopic } from "./topics.js";
 import { writeConsoleMessage, type MessageKind } from "./console-output.js";
@@ -779,8 +779,7 @@ async function findArticleImage(post: ChangelogPost): Promise<string | undefined
     if (error instanceof ArticlePageUnavailableError) return undefined;
     throw error;
   }
-  const $ = load(articleHtml);
-  const socialImage = $('meta[property="og:image"]').attr("content");
+  const socialImage = parseHtml(articleHtml).querySelector('meta[property="og:image"]')?.getAttribute("content");
   return socialImage ? fetchImageDataUri(new URL(socialImage, post.url).href) : undefined;
 }
 

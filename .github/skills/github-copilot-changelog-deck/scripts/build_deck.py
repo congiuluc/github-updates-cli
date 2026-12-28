@@ -343,8 +343,8 @@ def topic(n):
 
 
 def load(args):
-    news = json.load(open(args.news, encoding="utf-8"))
-    cfg = json.load(open(args.config, encoding="utf-8")) if args.config else {}
+    news = json.loads(Path(args.news).read_text(encoding="utf-8"))
+    cfg = json.loads(Path(args.config).read_text(encoding="utf-8")) if args.config else {}
     p0, p1 = cfg.get("period_start"), cfg.get("period_end")
     keep, dropped = [], []
     for n in news:
@@ -615,7 +615,6 @@ def main():
     cal = [new() for _ in range((len(rows) + 8) // 9)]
     if cal: groups.append((COPY["calendar"], cal))
     S_close = new(); groups.append(("Chiusura", [S_close]))
-    num = {id(s): i + 1 for i, s in enumerate(prs.slides)}
     sn = lambda s: list(prs.slides).index(s) + 1
 
     # --- cover

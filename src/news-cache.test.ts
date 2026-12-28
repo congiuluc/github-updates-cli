@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
@@ -65,6 +65,18 @@ test("deduplicates concurrent downloads of the same news URL", async () => {
 
   expect(results).toEqual(["news", "news"]);
   expect(fetchContent).toHaveBeenCalledTimes(1);
+});
+
+test("writes private cache files and removes its temporary directory", async () => {
+  cacheDirectory = await mkdtemp(join(tmpdir(), "copilot-news-cache-private-"));
+  const url = "https://example.com/private-news";
+  await readThroughNewsCache(url, 60_000, async () => "news", { cacheDirectory });
+
+  const file = `${createHash("sha256").update(url).digest("hex")}.json`;
+  expect(await readdir(cacheDirectory)).toEqual([file]);
+  if (process.platform !== "win32") {
+    expect((await stat(join(cacheDirectory, file))).mode & 0o777).toBe(0o600);
+  }
 });
 
 test.each(["null", "[]", '"string"', "42", "{broken", '{"version":1,"cachedAt":null}'])(

@@ -23,6 +23,7 @@ image (build_deck.py then shows the section icon). review=true (score 0.74-0.82)
 """
 import argparse, glob, json, os, re, sys, urllib.parse
 from html.parser import HTMLParser
+from pathlib import Path
 from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -53,7 +54,7 @@ def image_urls(html, base):
 
 
 def feed_items(path):
-    xml = open(path, encoding="utf-8", errors="replace").read(); m = {}
+    xml = Path(path).read_text(encoding="utf-8", errors="replace"); m = {}
     for item in re.findall(r"<item>(.*?)</item>", xml, re.S):
         link = re.search(r"<link>\s*(.*?)\s*</link>", item, re.S)
         body = re.search(r"<content:encoded>\s*(?:<!\[CDATA\[)?(.*?)(?:\]\]>)?\s*</content:encoded>", item, re.S)
@@ -68,7 +69,8 @@ def cmd_urls(a, news):
         url = (n.get("url") or "").rstrip("/")
         html = fm.get(url)
         page = os.path.join(a.pages, f"{n['id']}.html") if a.pages else None
-        if html is None and page and os.path.exists(page): html = open(page, encoding="utf-8", errors="replace").read()
+        if html is None and page and os.path.exists(page):
+            html = Path(page).read_text(encoding="utf-8", errors="replace")
         out[str(n["id"])] = image_urls(html, url or "https://github.blog/") if html else []
     json.dump(out, sys.stdout, ensure_ascii=False, indent=1); print()
     print(f"{sum(1 for v in out.values() if v)}/{len(out)} news con immagini candidate", file=sys.stderr)
@@ -80,10 +82,14 @@ def cmd_pick(a, news):
         i = str(n["id"]); out = os.path.join(a.images, f"{i}.jpg")
         r = dict(status="needs_illustration", rejected=[])
         for f in sorted(glob.glob(os.path.join(a.raw, i, "*"))):
-            try: im = Image.open(f); im.load()
+            try:
+                with Image.open(f) as source:
+                    source.load()
+                    w, h = source.size
+                    if w < 400:
+                        r["rejected"].append(dict(file=f, size=[w, h], reason="troppo piccola")); continue
+                    im = source.copy()
             except Exception: r["rejected"].append(dict(file=f, reason="non leggibile")); continue
-            w, h = im.size
-            if w < 400: r["rejected"].append(dict(file=f, size=[w, h], reason="troppo piccola")); continue
             ban, score, review = is_changelog_banner(im)
             if ban: r["rejected"].append(dict(file=f, size=[w, h], banner_score=score, reason="banner generico del changelog")); continue
             if im.mode in ("P", "RGBA", "LA"):
@@ -94,8 +100,10 @@ def cmd_pick(a, news):
             n["image"], n["image_kind"] = f"{i}.jpg", "article"
             break
         rep[i] = r
-    json.dump(rep, open(os.path.join(a.images, "_report.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    if a.update: json.dump(news, open(a.news, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    Path(os.path.join(a.images, "_report.json")).write_text(
+        json.dumps(rep, ensure_ascii=False, indent=1), encoding="utf-8")
+    if a.update:
+        Path(a.news).write_text(json.dumps(news, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(dict(article=sum(v["status"] == "article" for v in rep.values()),
                           needs_illustration=[k for k, v in rep.items() if v["status"] != "article"],
                           banners_rejected=sum(any("banner" in x["reason"] for x in v["rejected"]) for v in rep.values()),
@@ -107,7 +115,7 @@ def main():
     u = sub.add_parser("urls"); u.add_argument("--news", required=True); u.add_argument("--feed"); u.add_argument("--pages")
     p = sub.add_parser("pick"); p.add_argument("--news", required=True); p.add_argument("--raw", default="raw")
     p.add_argument("--images", default="images"); p.add_argument("--update", action="store_true")
-    a = ap.parse_args(); news = json.load(open(a.news, encoding="utf-8"))
+    a = ap.parse_args(); news = json.loads(Path(a.news).read_text(encoding="utf-8"))
     (cmd_urls if a.cmd == "urls" else cmd_pick)(a, news)
 
 
