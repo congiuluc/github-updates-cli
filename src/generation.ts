@@ -84,6 +84,8 @@ export function mergeRegeneratedContent(base: EnrichedPost, replacement: Generat
   return {
     section: base.section,
     ...(base.topic ? { topic: base.topic } : {}),
+    ...(base.modelAnnouncements ? { modelAnnouncements: base.modelAnnouncements } : {}),
+    ...(base.modelRetirements ? { modelRetirements: base.modelRetirements } : {}),
     summary: selected.has("summary") ? replacement.summary : base.summary,
     notes: selected.has("notes") ? replacement.notes : base.notes,
     details: Object.fromEntries(sectionDetailKeys[base.section].map((key) => [

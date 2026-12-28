@@ -384,7 +384,7 @@ test.each(["resume", "restart"] as const)("handles legacy credit history on --%s
   const checkpointPath = join(outputDirectory, ".copilot-changelog-2026-08-01-to-2026-08-31.checkpoint.json");
   await writeFile(checkpointPath, JSON.stringify({
     version: 1, completed: [],
-    config: { contentVersion: 6, postUrls: [url], model: "auto", useAi: true, slidesLanguage: "en", speakerNotesLanguages: ["en"] },
+    config: { contentVersion: 7, postUrls: [url], model: "auto", useAi: true, slidesLanguage: "en", speakerNotesLanguages: ["en"] },
   }));
   const { stderr } = await execFileAsync(process.execPath, [
     "--import", "tsx", "--import", mockCopilotImport(true), resolve("src/cli.ts"),

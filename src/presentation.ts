@@ -6,7 +6,7 @@ import PptxGenJS from "pptxgenjs";
 import { outputFileStem } from "./output-naming.js";
 import { formatEvidence } from "./generation.js";
 import { builtinLanguage, isRtlLocale, localeName, parseLocalization, type DeckLocalization, type PresentationStrings } from "./locales.js";
-import { inferTopic, topics, type Topic } from "./topics.js";
+import { resolvedTopic, topics, type Topic } from "./topics.js";
 import {
   sectionDetailKeys,
   explanatoryDetailKeys,
@@ -88,6 +88,7 @@ const copy = {
     sectionNames: {
       Models: "Models",
       IDE: "IDE",
+      "Copilot App": "Copilot App",
       "Copilot CLI": "Copilot CLI",
       Agents: "Agents",
       "Code review": "Code review",
@@ -123,6 +124,7 @@ const copy = {
     sectionNames: {
       Models: "Modelli",
       IDE: "IDE",
+      "Copilot App": "Copilot App",
       "Copilot CLI": "Copilot CLI",
       Agents: "Agenti",
       "Code review": "Code review",
@@ -597,6 +599,46 @@ function addSectionSlide(
   addFooter(slide, slideNumber, undefined, true, options.slidesLanguage);
 }
 
+function addModelSummary(
+  pptx: Presentation,
+  sectionTitle: string,
+  kind: "announcements" | "retirements",
+  rows: Array<{ values: [string, string, string]; post: EnrichedPost }>,
+  slideNumber: number,
+  options: PresentationOptions,
+): number {
+  const italian = builtinLanguage(options.slidesLanguage) === "it";
+  const heading = kind === "announcements"
+    ? italian ? "Nuovi modelli" : "New models"
+    : italian ? "Modelli dismessi e sostituti" : "Retired models and replacements";
+  const headings = kind === "announcements"
+    ? italian ? ["MODELLO", "COMPETENZE", "QUANDO USARLO"] : ["MODEL", "CAPABILITIES", "WHEN TO USE"]
+    : italian ? ["MODELLO", "DATA", "SOSTITUTO ED ECCEZIONI"] : ["MODEL", "DATE", "REPLACEMENT AND EXCEPTIONS"];
+  for (let offset = 0; offset < rows.length; offset += 4) {
+    const slide = pptx.addSlide({ sectionTitle });
+    slide.background = { color: palette.ink };
+    slide.addText(heading, { x: 0.7, y: 0.4, w: 11.9, h: 0.55, fontFace: fonts.heading, fontSize: 28, bold: true, color: palette.white, margin: 0 });
+    const columns = [{ x: 0.7, w: 3 }, { x: 3.8, w: 3.5 }, { x: 7.4, w: 5.2 }];
+    headings.forEach((value, index) => slide.addText(value, {
+      ...columns[index], y: 1.2, h: 0.3, fontFace: fonts.mono, fontSize: 11, bold: true, color: palette.green, margin: 0,
+    }));
+    const page = rows.slice(offset, offset + 4);
+    page.forEach(({ values }, index) => {
+      const y = 1.65 + index * 1.15;
+      slide.addShape(pptx.ShapeType.roundRect, { x: 0.7, y, w: 11.9, h: 1.05, rectRadius: 0.06, fill: { color: palette.charcoal }, line: { color: palette.border } });
+      values.forEach((value, column) => slide.addText(value, {
+        ...columns[column], x: columns[column].x + 0.1, w: columns[column].w - 0.2,
+        y: y + 0.08, h: 0.88, fontFace: fonts.body, fontSize: 14, fit: "shrink",
+        color: column === 0 ? palette.greenSoft : palette.white, bold: column === 0, margin: 0,
+        ...localeText(options.slidesLanguage),
+      }));
+    });
+    slide.addNotes(page.map(({ post }) => `${post.title}\n${post.publishedAt}\n${post.url}`).join("\n\n"));
+    addFooter(slide, slideNumber++, undefined, true, options.slidesLanguage);
+  }
+  return slideNumber;
+}
+
 function addPostHero(
   pptx: Presentation,
   post: EnrichedPost,
@@ -899,14 +941,33 @@ export async function writePresentation(
   let slideNumber = 1;
   addTitleSlide(pptx, posts, from, to, slideNumber++, options);
   const groups = new Map(topics.map((topic) => [topic, new Array<EnrichedPost>()]));
+  const announcements = new Map<string, { values: [string, string, string]; post: EnrichedPost }>();
+  const retirements = new Map<string, { values: [string, string, string]; post: EnrichedPost }>();
+  for (const post of [...posts].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt))) {
+    const modelTopic = resolvedTopic(post, post.section, post.topic) === "Models";
+    const legacyAnnouncements: [string, string, string][] = post.section === "Models" && post.details.modelName
+      ? [[post.details.modelName, post.details.keyCapabilities ?? "", post.details.useGuidance ?? ""]] : [];
+    const legacyRetirements: [string, string, string][] = modelTopic && post.section === "Retirements" && post.details.subject
+      ? [[post.details.subject, post.details.retirementDate ?? "", post.details.replacement ?? ""]] : [];
+    for (const [map, rows] of [[announcements, post.modelAnnouncements ?? legacyAnnouncements], [retirements, post.modelRetirements ?? legacyRetirements]] as const) {
+      for (const values of rows ?? []) {
+        const key = values[0].toLocaleLowerCase();
+        if (!map.has(key)) map.set(key, { values, post });
+      }
+    }
+  }
   for (const post of posts) {
-    groups.get(post.topic ?? inferTopic(post, post.section))!.push(post);
+    groups.get(resolvedTopic(post, post.section, post.topic))!.push(post);
   }
   for (const [topic, sectionPosts] of groups) {
-    if (!sectionPosts.length) continue;
+    if (!sectionPosts.length && !(topic === "Models" && (announcements.size || retirements.size))) continue;
     sectionPosts.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
     const sectionTitle = presentationCopy(options).sectionNames[topic];
     addSectionSlide(pptx, topic, sectionPosts.length, slideNumber++, options);
+    if (topic === "Models") {
+      slideNumber = addModelSummary(pptx, sectionTitle, "announcements", [...announcements.values()], slideNumber, options);
+      slideNumber = addModelSummary(pptx, sectionTitle, "retirements", [...retirements.values()], slideNumber, options);
+    }
     for (const post of sectionPosts) {
       addPostHero(pptx, post, sectionTitle, slideNumber++, options);
       addPostDetails(pptx, post, sectionTitle, slideNumber++, options);

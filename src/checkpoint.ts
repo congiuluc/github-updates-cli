@@ -82,6 +82,12 @@ export function isCompletedPost(
   }
   const details = value.details;
   const speakerNotes = value.speakerNotes;
+  for (const key of ["modelAnnouncements", "modelRetirements"] as const) {
+    const rows = value[key];
+    if (rows !== undefined && (!Array.isArray(rows) || !rows.every((row: unknown) =>
+      Array.isArray(row) && row.length === 3 && row.every((part) =>
+        typeof part === "string" && part.trim() && part.length <= 120 && !/[\r\n]/.test(part))))) return false;
+  }
   return isNonEmptyString(value.title) &&
     isNonEmptyString(value.url) &&
     isNonEmptyString(value.publishedAt) &&

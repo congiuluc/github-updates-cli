@@ -464,6 +464,14 @@ function parseGeneratedContent(
   )) {
     throw new Error("Copilot returned invalid speaker notes.");
   }
+  for (const key of ["modelAnnouncements", "modelRetirements"] as const) {
+    const rows = parsed[key];
+    if (rows !== undefined && (!Array.isArray(rows) || !rows.every((row: unknown) =>
+      Array.isArray(row) && row.length === 3 && row.every((part) =>
+        typeof part === "string" && part.trim() && part.length <= 120 && !/[\r\n]/.test(part))))) {
+      throw new Error(`Copilot returned invalid ${key}.`);
+    }
+  }
   return {
     section: parsed.section,
     ...(parsed.topic ? { topic: parsed.topic } : {}),
@@ -475,6 +483,8 @@ function parseGeneratedContent(
     speakerNotes: Object.fromEntries(
       speakerNotesLanguages.map((language) => [language, String(speakerNotes[language]).trim()]),
     ),
+    ...(parsed.modelAnnouncements !== undefined ? { modelAnnouncements: parsed.modelAnnouncements as [string, string, string][] } : {}),
+    ...(parsed.modelRetirements !== undefined ? { modelRetirements: parsed.modelRetirements as [string, string, string][] } : {}),
     ...(parsed.evidence !== undefined ? { evidence: parseEvidence(parsed.evidence) } : {}),
     ...(parsed.localization !== undefined ? { localization: parseLocalization(parsed.localization) } : {}),
   };

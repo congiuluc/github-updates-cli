@@ -47,10 +47,25 @@ test("rejects malformed or overlong skill records rather than silently truncatin
     { ...generated, facts: ["Uno", "Due", "x".repeat(27)] },
     { ...generated, summary: "Fonte: https://example.com" },
     { ...generated, section: "retired", migrations: [["Vecchio", "2026-02-31", "Nuovo"]] },
+    { ...generated, model_announcements: [["Model", "x".repeat(121), "Use"]] },
   ]) {
     expect(() => parseSkillRecord(JSON.stringify(invalid), post, 1)).toThrow();
   }
   expect(() => parseSkillRecord("not JSON", post, 1)).toThrow(/valid JSON/);
   expect(() => parseSkillRecord(JSON.stringify(generated), { ...post, changelogType: undefined }, 1))
     .toThrow(/type is missing/);
+});
+
+test("keeps per-model rows and separates the standalone app from IDE", () => {
+  const app = { ...post, title: "GitHub Copilot App adds editor integrations" };
+  const rows = [["Model A", "Capability A", "Use A"], ["Model B", "Capability B", "Use B"]];
+  const record = parseSkillRecord(JSON.stringify({ ...generated, model_announcements: rows }), app, 1);
+  expect(record.category).toBe("app");
+  expect(record.model_announcements).toEqual(rows);
+  expect(buildSkillPrompt(post)).toContain("one [exact name, key capabilities, when to use] row per model");
+});
+
+test("does not categorize clearly metrics-focused updates as agents", () => {
+  const article = { ...post, title: "Usage metrics for agent sessions", plainText: "Usage reports include agent activity." };
+  expect(parseSkillRecord(JSON.stringify({ ...generated, category: "agenti" }), article, 1).category).toBe("metriche");
 });

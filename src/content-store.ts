@@ -44,6 +44,8 @@ export function generatedContent(post: EnrichedPost): GeneratedContent {
   return {
     section: post.section, summary: post.summary, notes: post.notes, details: post.details,
     ...(post.topic ? { topic: post.topic } : {}),
+    ...(post.modelAnnouncements ? { modelAnnouncements: post.modelAnnouncements } : {}),
+    ...(post.modelRetirements ? { modelRetirements: post.modelRetirements } : {}),
     speakerNotes: post.speakerNotes, ...(post.evidence ? { evidence: post.evidence } : {}),
     ...(post.localization ? { localization: post.localization } : {}),
   };
@@ -127,7 +129,7 @@ export async function readAcceptedContent(
   const entry = await readJson(path);
   if (entry === undefined) return undefined;
   if (!isRecord(entry) || entry.version !== 1 || entry.key !== key || !isRecord(entry.content) ||
-    Object.keys(entry.content).some((name) => !["section", "topic", "summary", "notes", "details", "speakerNotes", "evidence", "localization"].includes(name))) {
+    Object.keys(entry.content).some((name) => !["section", "topic", "summary", "notes", "details", "speakerNotes", "evidence", "localization", "modelAnnouncements", "modelRetirements"].includes(name))) {
     throw new Error(`Invalid accepted-content cache ${path}. Remove that file or use --no-cache.`);
   }
   const combined = { ...post, ...entry.content };
